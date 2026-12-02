@@ -12,6 +12,7 @@ import { STORIES } from '../content/stories.js';
 import { eventStyle, subsolar } from '../data/live.js';
 
 const DEG = Math.PI / 180;
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 // The recovered model's continents are rotated relative to a standard sphere
 // mapping; this aligns real imagery with the diorama / marker positions.
 const LON_SHIFT = 60 * DEG;
@@ -492,7 +493,7 @@ export class Globe {
     if (!hits.length) return null;
     const earthHit = hits.find((h) => h.object === this.earth);
     const beaconHit = hits.find((h) => h.object !== this.earth);
-    if (beaconHit && (!earthHit || beaconHit.distance < earthHit.distance + 0.06 * this.radius)) return beaconHit.object.userData.pick;
+    if (beaconHit && (!earthHit || beaconHit.distance < earthHit.distance + 0.06 * this.radius * (this.markerScale ?? 1))) return beaconHit.object.userData.pick;
     if (earthHit) {
       const dir = this.spin.worldToLocal(earthHit.point.clone()).normalize();
       return { type: 'earth', dir, ...latLonFromDir(dir) };
@@ -522,18 +523,31 @@ export class Globe {
     this.model.mixer.update(dt);
     this._updateUpgrades(dt);
 
+    // Markers are sized for the whole-globe view. As the viewer zooms or walks in,
+    // shrink them in proportion to altitude so they stay the same size on screen
+    // instead of swamping the detail underneath.
+    let near = 1;
+    if (camera) {
+      const alt = (camera.getWorldPosition(_v1).distanceTo(this.anchor.getWorldPosition(_v2)) - this.radius) / this.radius;
+      near = THREE.MathUtils.clamp(alt / 2.6, 0.035, 1);
+    }
+    this.markerScale = ease(this.markerScale ?? 1, near, 8);
+    const ms = this.markerScale;
+
     this.beaconsShown = ease(this.beaconsShown, this.beaconsTarget, 4);
     for (const st of this.stories.values()) {
       const b = st.beacon; const d = b.userData;
       const active = this.activeStory === st.story.id;
       const show = this.beaconsShown * (this.activeStory && !active ? 0.55 : 1) * (active ? 0.0001 : 1);
-      b.scale.setScalar(Math.max(0.0001, ease(b.scale.x, show, 6)));
+      d.shown = ease(d.shown ?? 0, show, 6);
+      b.scale.setScalar(Math.max(0.0001, d.shown * ms));
       const t = (this.time * 0.45 + d.phase) % 1;
       d.pulse.scale.setScalar(0.05 + t * 0.14); d.pulse.material.opacity = 0.7 * (1 - t);
       d.gem.rotation.y = d.wire.rotation.y = this.time * 1.2 + d.phase * 6;
       d.gem.position.y = d.wire.position.y = 0.33 + Math.sin(this.time * 1.6 + d.phase * 6) * 0.012;
     }
-    this.eventMat.size = 0.042 + 0.012 * Math.sin(this.time * 3);
+    this.eventMat.size = (0.042 + 0.012 * Math.sin(this.time * 3)) * Math.max(ms, 0.06);
+    this.probePin.scale.setScalar(ms);
     if (this.probePin.visible) {
       const t = (this.time * 0.8) % 1; const p = this.probePin.userData.pulse;
       p.scale.setScalar(0.035 + t * 0.11); p.material.opacity = 0.8 * (1 - t);

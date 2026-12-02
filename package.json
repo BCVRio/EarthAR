@@ -1,15 +1,18 @@
 {
-  "name": "earthar",
+  "name": "earth-xr-live",
   "version": "2.0.0",
   "private": true,
-  "description": "EarthAR Redux - a web AR globe of environmental stories with live environmental data",
+  "description": "Earth XR Live - a real-time data globe in AR, with live satellite layers and environmental stories",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-xr.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-xr.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@8thwall/engine-binary": "^1.0.0",
     "@fontsource/chakra-petch": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "three": "^0.171.0"

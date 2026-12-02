@@ -11,7 +11,7 @@ import { STORIES, UI_SFX } from './content/stories.js';
 import { LAYERS, layerById, layerUrl, layerDate, regionUrl, detailBox, BASE_DETAIL } from './data/layers.js';
 import * as live from './data/live.js';
 
-const stage = new Stage(document.querySelector('#gl'), document.querySelector('#cam'), document.querySelector('#hud'));
+const stage = new Stage(document.querySelector('#gl'), document.querySelector('#cam'), document.querySelector('#hud'), document.querySelector('#feed'));
 const audio = new AudioManager();
 const app = { state: 'boot', layer: 'sun', story: null, page: 0, events: [], view: null, metricsToken: 0, layerToken: 0 };
 let globe, modes, spatial;
@@ -55,6 +55,7 @@ async function boot() {
   setDiameter(0.5, true);
 
   if (modes.webxr) hud.setModeNote('World-tracked AR is available on this device. Works with phones, headsets and glasses that support WebXR.', 'Enter AR');
+  else if (modes.slam) hud.setModeNote('World-tracked AR: place the globe, then walk around it. Tracking on this device is powered by the <a href="https://8thwall.org" target="_blank" rel="noopener">8th Wall</a> engine, © Niantic Spatial, Inc., used under its <a href="external/xr/LICENSE" target="_blank" rel="noopener">XR Engine License</a>.', 'Enter AR');
   else if (modes.camera) hud.setModeNote('This browser has no WebXR, so AR uses your camera and motion sensors: the globe floats in front of you rather than locking to the floor.', 'Enter AR');
   else { hud.hideArButton(); hud.setModeNote('AR needs a phone, tablet or headset. On this device you can explore the same live globe in 3D.'); }
   hud.setBoot(1);
@@ -88,9 +89,15 @@ async function start(kind) {
   audio.unlock();
   audio.play(UI_SFX.sting, 0.8);
   const mode = kind === 'viewer' ? 'viewer' : modes.best;
-  try { await stage.start(mode); } catch (e) { console.warn(e); hud.toast('AR could not start here — showing the 3D view instead.'); await stage.start('viewer'); }
+  try { await stage.start(mode); } catch (e) {
+    console.warn(e);
+    // world tracking unavailable: drop to the camera + gyro view, then to plain 3D
+    const next = mode === 'slam' && modes.camera ? 'camera' : 'viewer';
+    hud.toast(next === 'camera' ? 'World tracking could not start — the globe will float in front of you instead.' : 'AR could not start here — showing the 3D view instead.');
+    try { await stage.start(next); } catch { await stage.start('viewer'); }
+  }
   spatial.setEnabled(stage.mode === 'webxr' && !stage.hasDomOverlay);
-  if (stage.mode === 'webxr') {
+  if (stage.tracked) {
     stage.showReticle = true;
     hud.setPrompt('Point at the floor or a table');
     setState('placing');
@@ -123,7 +130,7 @@ function begin() {
 function reset() {
   audio.play(UI_SFX.reset, 0.6);
   if (app.state === 'story' || app.state === 'probe') closePanel(true);
-  if (stage.mode === 'webxr') {
+  if (stage.tracked) {
     globe.anchor.visible = false; stage.showReticle = true;
     hud.setPrompt('Point at the floor or a table');
     const was = app.state; setState('placing'); app.resume = was === 'explore';

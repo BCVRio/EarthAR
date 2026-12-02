@@ -125,8 +125,8 @@ export class SpatialPanel {
     const app = window.earthar?.app;
     this.currentLayer = () => app?.layer;
     if ((this.state === 'story' || this.state === 'probe') && app?.view) return app.view;
-    if (this.state === 'placing') return { kicker: 'Live planetary data', title: 'EARTH AR' };
+    if (this.state === 'placing') return { kicker: 'Live planetary data', title: 'EARTH XR LIVE' };
     if (this.state === 'placed') return { kicker: 'Globe placed', title: 'Ready when you are' };
-    return { kicker: 'Live · select with trigger or pinch', title: 'EARTH AR' };
+    return { kicker: 'Live · select with trigger or pinch', title: 'EARTH XR LIVE' };
   }
 }

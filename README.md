@@ -1,4 +1,4 @@
-# EarthAR — Redux
+# Earth XR Live
 
 A live, real-time data globe in augmented reality. It is a ground-up web remake of
 the original **earthXR** experience (Unity + Zappar), rebuilt with no vendor AR SDK,
@@ -38,13 +38,30 @@ AR requires HTTPS.
 | Mode | Devices | What you get |
 | --- | --- | --- |
 | `webxr` | Android Chrome, Meta Quest browser, other WebXR AR devices | World-tracked placement with hit-testing. Phones keep the 2D HUD through the DOM overlay; headsets and glasses get the in-world panel and controller / hand rays. |
-| `camera` | iOS Safari, browsers without WebXR AR | Camera passthrough with device-orientation tracking. The globe floats in front of you rather than locking to the floor. |
+| `slam` | iPhone / iPad Safari, any phone browser without WebXR | World-tracked placement using the 8th Wall engine (see below). |
+| `camera` | Fallback when world tracking cannot start | Camera passthrough with device-orientation tracking. The globe floats in front of you rather than locking to the floor. |
 | `viewer` | Desktop | Plain 3D with a floor grid and a 1.7 m human silhouette for scale. |
 
 `src/ar/stage.js` picks the best mode and exposes one interface to the rest of the app.
 
+### iPhone world tracking (8th Wall)
+
+Safari has no WebXR, so on iPhone the tracked camera pose comes from the
+[8th Wall engine binary](https://www.npmjs.com/package/@8thwall/engine-binary)
+(`src/ar/slam.js`). `scripts/copy-xr.mjs` copies the engine, unmodified, into
+`public/external/xr/` before `dev` and `build`, so it is served from our own origin.
+
+The engine is closed-source, © Niantic Spatial, Inc., and used under the
+[XR Engine License Agreement](https://github.com/8thwall/engine/blob/main/LICENSE).
+Two terms matter in practice: it may not be used in a product that is offered for a fee
+**and** whose value derives substantially from the engine, and uses must credit Niantic
+Spatial and link the licence (the intro screen does this on devices that use it). Check
+the licence and the [attribution guidelines](https://8thwall.org/docs/open-source) before
+any commercial deployment. This is the non-open-source binary; the MIT-licensed 8th Wall
+framework does not include world tracking.
+
 **Not yet verified on hardware:** everything here was developed and tested in a
-desktop browser (headless Chromium). The WebXR and camera paths, and the headset
+desktop browser (headless Chromium). The WebXR, 8th Wall and camera paths, and the headset
 panel in `src/ui/spatialPanel.js`, follow the specs but have not been run on a
 phone or headset yet — expect a round of on-device tuning.
 

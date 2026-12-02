@@ -1,21 +1,26 @@
 // Rendering stage with three presentation modes behind one interface:
 //   'webxr'  – true world-tracked AR/MR (Android Chrome, Quest, other WebXR devices)
+//   'slam'   – world-tracked AR where there is no WebXR (iPhone / iPad Safari), via the 8th Wall engine
 //   'camera' – camera passthrough + device orientation (iOS Safari and anything without WebXR AR)
 //   'viewer' – plain 3D with a floor grid and a human-scale reference
 // Nothing in here depends on a vendor SDK.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { preloadSlam, startSlam } from './slam.js';
 
 export async function detectModes() {
   let webxr = false;
   try { webxr = !!(navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar'))); } catch { /* not available */ }
   const camera = !!navigator.mediaDevices?.getUserMedia && matchMedia('(pointer: coarse)').matches;
-  return { webxr, camera, best: webxr ? 'webxr' : camera ? 'camera' : 'viewer' };
+  const forceSlam = new URLSearchParams(location.search).has('slam'); // desktop testing
+  const slam = (!webxr && camera) || forceSlam;
+  if (slam) preloadSlam().catch(() => { /* falls back to the camera mode at start */ });
+  return { webxr, slam, camera, forceSlam, best: webxr ? 'webxr' : slam ? 'slam' : camera ? 'camera' : 'viewer' };
 }
 
 export class Stage {
-  constructor(canvas, video, overlayRoot) {
-    this.canvas = canvas; this.video = video; this.overlayRoot = overlayRoot;
+  constructor(canvas, video, overlayRoot, feedCanvas) {
+    this.canvas = canvas; this.video = video; this.overlayRoot = overlayRoot; this.feedCanvas = feedCanvas;
     this.mode = 'viewer';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -70,6 +75,7 @@ export class Stage {
     if (this.renderer.xr.isPresenting) return;
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
+    if (this.mode === 'slam') return; // the tracking engine supplies the projection from the real lens
     this.camera.aspect = w / h;
     this.camera.fov = this.mode === 'camera' ? (h > w ? 62 : 42) : (h > w ? 58 : 42);
     this.camera.updateProjectionMatrix();
@@ -96,9 +102,23 @@ export class Stage {
     this.mode = mode;
     document.body.dataset.mode = mode;
     if (mode === 'webxr') await this._startXR();
+    else if (mode === 'slam') await this._startSlam();
     else if (mode === 'camera') await this._startCamera();
     this.viewerSet.visible = mode === 'viewer';
     this.resize();
+  }
+
+  async _startSlam() {
+    this.camera.position.set(0, 1.5, 0); this.camera.quaternion.identity();
+    this.feedCanvas.hidden = false;
+    this.renderer.setAnimationLoop(null); // the engine's frame callback drives rendering from here on
+    try {
+      this.slam = await startSlam({ feedCanvas: this.feedCanvas, camera: this.camera, onFrame: () => this._frame(null), allowDesktop: new URLSearchParams(location.search).has('slam') });
+    } catch (e) {
+      this.feedCanvas.hidden = true;
+      this.renderer.setAnimationLoop((t, frame) => this._frame(frame));
+      throw e;
+    }
   }
 
   async _startXR() {
@@ -190,7 +210,7 @@ export class Stage {
   /** Where a globe of radius r should sit right now. Returns false if no surface found yet (WebXR). */
   place(globe, { fresh = true } = {}) {
     const r = globe.radius;
-    if (this.mode === 'webxr') {
+    if (this.tracked) {
       if (fresh || !this.placement) {
         const cam = this.viewCamera.getWorldPosition(new THREE.Vector3());
         let p;
@@ -201,11 +221,12 @@ export class Stage {
           p = cam.clone().addScaledVector(f, 1.2); p.y = cam.y - 1.2;
         }
         const f = p.clone().sub(cam); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
-        this.placement = { p, f };
+        this.placement = { p, f, eye: this.mode === 'slam' && this._floating ? cam.y : null };
         this._lockTo(globe);
       }
-      const { p, f } = this.placement;
+      const { p, f, eye } = this.placement;
       globe.anchor.position.copy(p).addScaledVector(f, Math.max(0, r - 0.3)).add(new THREE.Vector3(0, r + 0.14, 0));
+      if (eye != null) globe.anchor.position.y = Math.max(globe.anchor.position.y, eye - 0.35); // floating placement: centre a little below eye level
     } else if (this.mode === 'camera') {
       if (fresh || !this.placement) {
         const f = this.camera.getWorldDirection(new THREE.Vector3()); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
@@ -247,12 +268,14 @@ export class Stage {
     this.placement.p.set(t.x, t.y, t.z);
     this.place(this._anchored, { fresh: false });
   }
-  get worldLocked() { return this.mode === 'webxr'; }
+  /** True when the device tracks its own position, so content can stay fixed in the room. */
+  get tracked() { return this.mode === 'webxr' || this.mode === 'slam'; }
+  get worldLocked() { return this.tracked; }
 
   /** Fraction of the default viewing altitude that remains at the current zoom. */
   get zoomFactor() { return Math.pow(0.035, this.zoom); }
   /** In the non-tracked modes pinch / wheel moves the viewer in; in tracked AR you walk in instead. */
-  get canZoom() { return this.mode !== 'webxr'; }
+  get canZoom() { return !this.tracked; }
   setZoom(z, globe) {
     this.zoom = THREE.MathUtils.clamp(z, 0, 1);
     if (globe && (globe.anchor.visible || this.mode === 'viewer')) this.place(globe, { fresh: false });
@@ -275,6 +298,22 @@ export class Stage {
       if (pose) this.reticle.matrix.fromArray(pose.transform.matrix);
       this.reticle.visible = !!pose && this.showReticle;
       this._updateGrab();
+    } else if (this.mode === 'slam' && this.slam) {
+      // Placement point: a real surface if the engine has one under the screen centre,
+      // otherwise where the view ray meets the floor plane (y = 0 at session start).
+      const p = this.slam.hitTest(0.5, 0.5);
+      const pos = new THREE.Vector3();
+      if (p) pos.set(p.x, p.y, p.z);
+      else {
+        const o = this.camera.position; const d = this.camera.getWorldDirection(new THREE.Vector3());
+        const t = d.y < -0.08 ? Math.min(-o.y / d.y, 6) : 1.6;
+        pos.copy(o).addScaledVector(d, t); pos.y = d.y < -0.08 ? Math.max(0, pos.y) : 0;
+        this._floating = d.y >= -0.08;
+      }
+      if (p) this._floating = false;
+      this.hasHit = true;
+      this.reticle.matrix.makeTranslation(pos.x, pos.y, pos.z);
+      this.reticle.visible = !!this.showReticle;
     } else {
       this.reticle.visible = false;
     }
