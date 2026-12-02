@@ -52,6 +52,12 @@
       <button id="btn-begin" class="primary">Begin</button>
     </div>
 
+    <div id="zoom" role="group" aria-label="Zoom">
+      <button id="zoom-in" class="icon" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="zoom-out" class="icon" aria-label="Zoom out" title="Zoom out" disabled><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    </div>
+    <p id="detail" hidden></p>
+
     <div id="scale">
       <div class="scale-read"><span id="scale-d">0.5 m</span><small id="scale-r">1 : 25,000,000</small></div>
       <input id="scale-range" type="range" min="0" max="1000" value="250" aria-label="Globe diameter">

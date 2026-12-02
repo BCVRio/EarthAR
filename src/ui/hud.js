@@ -20,6 +20,8 @@ export class Hud {
     $('#btn-place').onclick = () => this.a.place();
     $('#btn-begin').onclick = () => this.a.begin();
     $('#btn-reset').onclick = () => this.a.reset();
+    $('#zoom-in').onclick = () => this.a.zoom(1);
+    $('#zoom-out').onclick = () => this.a.zoom(-1);
     $('#btn-exit').onclick = () => this.a.exit();
     $('#btn-sound').onclick = (e) => {
       const b = e.currentTarget; const on = b.getAttribute('aria-pressed') !== 'true';
@@ -35,6 +37,8 @@ export class Hud {
 
   tick() { this.el.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`; }
   setState(s) { document.body.dataset.state = s; if (s !== 'explore') { $('#scale').classList.remove('open'); $('#btn-scale').setAttribute('aria-expanded', 'false'); } }
+  setZoom(z) { $('#zoom-out').disabled = z <= 0.001; $('#zoom-in').disabled = z >= 0.999; }
+  setDetail(t) { const el = $('#detail'); el.textContent = t; el.hidden = !t; }
   setPrompt(t) { $('#prompt-text').textContent = t || ''; }
   setBoot(p, text) { $('#boot-bar').style.width = `${Math.round(p * 100)}%`; if (text) $('#boot-text').textContent = text; }
   setModeNote(html, arLabel) { $('#mode-note').innerHTML = html; if (arLabel) $('#btn-ar').textContent = arLabel; }

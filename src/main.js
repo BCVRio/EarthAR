@@ -8,7 +8,7 @@ import { SpatialPanel } from './ui/spatialPanel.js';
 import { bindPointer } from './input.js';
 import { AudioManager } from './audio.js';
 import { STORIES, UI_SFX } from './content/stories.js';
-import { LAYERS, layerById, layerUrl, layerDate } from './data/layers.js';
+import { LAYERS, layerById, layerUrl, layerDate, regionUrl, detailBox, BASE_DETAIL } from './data/layers.js';
 import * as live from './data/live.js';
 
 const stage = new Stage(document.querySelector('#gl'), document.querySelector('#cam'), document.querySelector('#hud'));
@@ -25,6 +25,7 @@ const hud = new Hud({
   sound: (on) => audio.setMuted(!on),
   scale: (d, snap) => setDiameter(d, snap),
   layer: (id) => setLayer(id),
+  zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
   story: (id) => openStory(id),
   panel: (act) => panelAction(act),
 });
@@ -50,7 +51,7 @@ async function boot() {
   globe.anchor.visible = false;
   stage.scene.add(globe.anchor);
   spatial = new SpatialPanel(stage, globe, { story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f) });
-  stage.onFrame((dt) => { globe.update(dt, stage.viewCamera); spatial.update(dt); });
+  stage.onFrame((dt) => { globe.update(dt, stage.viewCamera); spatial.update(dt); updateDetail(dt); });
   setDiameter(0.5, true);
 
   if (modes.webxr) hud.setModeNote('World-tracked AR is available on this device. Works with phones, headsets and glasses that support WebXR.', 'Enter AR');
@@ -64,10 +65,12 @@ async function boot() {
   bindPointer(document.querySelector('#touch'), {
     rotate: (dx, dy) => {
       if (!globe.anchor.visible) return;
-      if (stage.mode === 'viewer' && app.state !== 'story') { globe.rotateBy(dx * 0.006, 0, stage.viewCamera); stage.orbitViewer(0, dy * 0.004); }
-      else globe.rotateBy(dx * 0.006, dy * 0.006, stage.viewCamera);
+      const k = 0.006 * (stage.canZoom ? Math.max(0.03, stage.zoomFactor) : 1); // finer control when close
+      if (stage.mode === 'viewer' && app.state !== 'story' && stage.zoom < 0.2) { globe.rotateBy(dx * k, 0, stage.viewCamera); stage.orbitViewer(0, dy * 0.004); }
+      else globe.rotateBy(dx * k, dy * k, stage.viewCamera);
     },
-    scale: (f) => setDiameter(globe.radius * 2 * f),
+    // pinch / wheel: move in for detail where the device is not tracked, resize the globe in tracked AR
+    scale: (f) => (stage.canZoom ? zoomBy(f) : setDiameter(globe.radius * 2 * f)),
     tap: (x, y) => handlePick(stage.rayFromScreen(x, y)),
   });
   stage.on('xrselect', (ray) => { if (!spatial.handleSelect(ray)) handlePick(ray); });
@@ -140,11 +143,43 @@ function setDiameter(d, snap) {
   if (snap) stage.viewOrbit.pitch = 0.12;
 }
 
+// ------------------------------------------------------------------ zoom + close-up detail
+function zoomBy(f) {
+  if (!globe?.anchor.visible) return;
+  stage.setZoom(stage.zoom + Math.log(f) * 0.3, globe);
+  hud.setZoom(stage.zoom);
+}
+
+let detailKey = null, detailTimer = 0, detailToken = 0;
+/** When the viewer is close, fetch the current layer at high resolution for just the area in view. */
+function updateDetail(dt) {
+  detailTimer -= dt;
+  if (detailTimer > 0 || !globe?.anchor.visible || !['explore', 'story', 'probe'].includes(app.state)) return;
+  detailTimer = 0.6;
+  const f = globe.viewFocus(stage.viewCamera);
+  const box = detailBox(f.lat, f.lon, f.altitude, stage.viewCamera.fov ?? 60);
+  const layer = layerById(app.layer).gibs ? layerById(app.layer) : BASE_DETAIL;
+  const key = box ? `${layer.id}:${box.lat0}:${box.lon0}:${box.half}` : null;
+  if (key === detailKey) return;
+  detailKey = key;
+  const token = ++detailToken;
+  if (!box) { globe.setPatch(null); hud.setDetail(''); return; }
+  hud.setDetail('Loading close-up…');
+  loadImage(regionUrl(layer, box)).then((img) => {
+    if (token !== detailToken) return;
+    const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true;
+    globe.setPatch(t, box, layer === BASE_DETAIL);
+    const kmPerPx = ((box.half * 2) / 1536) * 111;
+    hud.setDetail(`Close-up · about ${kmPerPx < 1 ? Math.round(kmPerPx * 1000) + ' m' : kmPerPx.toFixed(1) + ' km'} per pixel`);
+  }).catch(() => { if (token === detailToken) { hud.setDetail('Close-up imagery unavailable'); detailKey = null; detailTimer = 5; } });
+}
+
 // ------------------------------------------------------------------ layers
 async function setLayer(id) {
   const layer = layerById(id);
   app.layer = layer.id;
   const token = ++app.layerToken;
+  detailKey = null; detailToken++; globe.setPatch(null); // the close-up belongs to the previous layer
   spatial?.markDirty();
   if (!layer.gibs) { hud.setLayer(layer.id, false); globe.setLayerTexture(null); return; }
   hud.setLayer(layer.id, true);

@@ -15,6 +15,8 @@ and extended from a fixed set of stories into a live planetary data tool.
   3D dioramas, animation, voice-over and sound, each now paired with live readings
   from the place it is about.
 - **Any size** – from a 25 cm desk globe to a 40 m one you walk around.
+- **Close-up detail** – zoom (or walk) in and the current layer is re-requested from NASA
+  at high resolution for just the area in view, down to under a kilometre per pixel.
 - **Any device** – one codebase, three presentation modes (see below).
 
 ## Run it
@@ -48,8 +50,12 @@ phone or headset yet — expect a round of on-device tuning.
 
 ## Controls
 
-- Drag to turn the globe, pinch / scroll to resize, tap a beacon for a story, tap the
-  surface to probe.
+- Drag to turn the globe, tap a beacon for a story, tap the surface to probe.
+- Pinch / scroll: zooms in for detail in the camera and 3D modes; in world-tracked AR
+  it resizes the globe instead, because there you get closer by walking. Size is always
+  available from the size button.
+- World-tracked AR pins the globe to a spatial anchor, so it stays put as you walk
+  around it.
 - Headsets: trigger or pinch to select, grip to turn, grip with both hands and pull
   apart to resize.
 

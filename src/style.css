@@ -80,6 +80,14 @@ h1 { font-family: var(--display); font-weight: 600; font-size: clamp(44px, 12vw,
 #prompt-text { margin: 0; font-family: var(--display); letter-spacing: 0.12em; text-transform: uppercase; font-size: 12.5px; padding: 8px 14px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(10px); text-align: center; max-width: 86vw; }
 #prompt-text:empty { display: none; }
 
+/* ---------- zoom ---------- */
+#zoom { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: none; flex-direction: column; gap: 8px; }
+#zoom .icon:disabled { opacity: 0.35; cursor: default; }
+body:is([data-state='explore'], [data-state='story'], [data-state='probe']):not([data-mode='webxr']) #zoom { display: flex; }
+#detail { position: absolute; left: 12px; top: calc(92px + var(--safe-t)); margin: 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--mute); padding: 4px 9px; border-radius: 999px; background: var(--glass-2); border: 1px solid rgba(120, 220, 255, 0.14); pointer-events: none; }
+@media (max-width: 899px) { body:is([data-state='story'], [data-state='probe']) #zoom { top: 30%; } }
+@media (min-width: 900px) { body:is([data-state='story'], [data-state='probe']) #zoom { right: 440px; } }
+
 /* ---------- scale ---------- */
 #scale { position: absolute; top: calc(60px + var(--safe-t)); right: 12px; width: min(330px, calc(100vw - 24px)); padding: 14px 16px 12px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); display: none; z-index: 3; }
 #scale.open { display: block; }

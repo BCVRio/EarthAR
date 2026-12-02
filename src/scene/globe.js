@@ -39,14 +39,21 @@ const EARTH_VERT = /* glsl */ `
     gl_Position = projectionMatrix * mv;
   }`;
 const EARTH_FRAG = /* glsl */ `
-  uniform sampler2D uDay, uNight, uData;
-  uniform vec3 uSun; uniform float uDataMix, uTime, uReveal, uGrid, uSunMix;
+  uniform sampler2D uDay, uNight, uData, uPatch;
+  uniform vec4 uPatchBox;
+  uniform vec3 uSun; uniform float uDataMix, uTime, uReveal, uGrid, uSunMix, uPatchMix, uPatchBase;
   varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos;
   float line(float v, float w) { float f = abs(fract(v - 0.5) - 0.5) / fwidth(v); return 1.0 - min(f / w, 1.0); }
   void main() {
     float y01 = vObjN.y * 0.5 + 0.5;
     if (y01 > uReveal) discard;
     vec3 day = texture2D(uDay, vUv).rgb;
+    // high-resolution regional patch, fetched for the area in view when zoomed in
+    vec2 puv = (vUv - uPatchBox.xy) / (uPatchBox.zw - uPatchBox.xy);
+    vec2 pe = min(puv, 1.0 - puv);
+    float pm = smoothstep(0.0, 0.03, min(pe.x, pe.y)) * uPatchMix;
+    vec4 pt = texture2D(uPatch, clamp(puv, 0.0, 1.0));
+    day = mix(day, pt.rgb, pm * uPatchBase);
     vec3 night = texture2D(uNight, vUv).rgb;
     float sunDot = dot(normalize(vObjN), uSun);
     float dayAmt = mix(1.0, smoothstep(-0.10, 0.22, sunDot), uSunMix);
@@ -59,6 +66,7 @@ const EARTH_FRAG = /* glsl */ `
     col += vec3(1.0, 0.45, 0.18) * 0.07 * uSunMix * (1.0 - abs(smoothstep(-0.12, 0.2, sunDot) * 2.0 - 1.0));
     // live data layer
     vec4 d = texture2D(uData, vUv);
+    d = mix(d, pt, pm * (1.0 - uPatchBase));
     col = mix(col, col * 0.45, uDataMix * (1.0 - d.a) * 0.8);
     col = mix(col, d.rgb, d.a * uDataMix * 0.94);
     // graticule every 15 degrees
@@ -151,6 +159,7 @@ export class Globe {
       uDay: { value: day }, uNight: { value: night }, uData: { value: blank },
       uSun: { value: new THREE.Vector3(1, 0, 0) }, uDataMix: { value: 0 }, uTime: { value: 0 },
       uReveal: { value: 0 }, uGrid: { value: 1 }, uSunMix: { value: 1 },
+      uPatch: { value: blank }, uPatchBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uPatchMix: { value: 0 }, uPatchBase: { value: 1 },
     };
     this.earth = new THREE.Mesh(
       new THREE.SphereGeometry(1, 160, 80),
@@ -316,6 +325,27 @@ export class Globe {
     this._sunTarget = tex ? sunMix : 1;
     if (old && old !== this.blank && old !== tex) old.dispose();
   }
+  /** box = { lon0, lat0, lon1, lat1 } in degrees; base = patch is a base map rather than a data layer. */
+  setPatch(tex, box, base) {
+    const u = this.uniforms; const old = u.uPatch.value;
+    if (!tex) { this._patchTarget = 0; return; }
+    u.uPatch.value = tex;
+    u.uPatchBox.value.set((box.lon0 + 180) / 360, (box.lat0 + 90) / 180, (box.lon1 + 180) / 360, (box.lat1 + 90) / 180);
+    u.uPatchBase.value = base ? 1 : 0;
+    u.uPatchMix.value = 0; this._patchTarget = 1;
+    if (old && old !== this.blank && old !== tex) old.dispose();
+  }
+  /** Point on the globe at the centre of the view, and how close the viewer is (altitude / radius). */
+  viewFocus(camera) {
+    const camPos = camera.getWorldPosition(new THREE.Vector3());
+    const centre = this.anchor.getWorldPosition(new THREE.Vector3());
+    const altitude = (camPos.distanceTo(centre) - this.radius) / this.radius;
+    const ray = new THREE.Raycaster(camPos, camera.getWorldDirection(new THREE.Vector3()));
+    const hit = ray.intersectObject(this.earth, false)[0];
+    const world = hit ? hit.point : camPos; // looking past the limb: use the point directly below the viewer
+    const dir = this.spin.worldToLocal(world.clone()).normalize();
+    return { altitude, ...latLonFromDir(dir) };
+  }
   showBeacons(on) { this.beaconsTarget = on ? 1 : 0; }
   reveal() { this._revealing = true; this.uniforms.uReveal.value = 0; }
 
@@ -479,6 +509,7 @@ export class Globe {
     const ease = (cur, target, rate) => cur + (target - cur) * Math.min(1, dt * rate);
     u.uDataMix.value = ease(u.uDataMix.value, this._dataTarget ?? 0, 3);
     u.uSunMix.value = ease(u.uSunMix.value, this._sunTarget ?? 1, 3);
+    u.uPatchMix.value = ease(u.uPatchMix.value, this._patchTarget ?? 0, 4);
 
     if (this._qt < 1) {
       this._qt = Math.min(1, this._qt + dt / 1.1);

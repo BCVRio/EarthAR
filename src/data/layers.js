@@ -87,3 +87,34 @@ export function layerUrl(layer, width = 2048) {
   if (t) p.set('TIME', t);
   return `${WMS}?${p}`;
 }
+
+/** Base map used for close-up detail when no data layer is selected. */
+export const BASE_DETAIL = { id: 'base', gibs: 'BlueMarble_ShadedRelief_Bathymetry', format: 'image/jpeg' };
+
+/** Same layer, but only for a lat/lon box, so the pixels go where the viewer is looking. */
+export function regionUrl(layer, box, size = 1536) {
+  const p = new URLSearchParams({
+    SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: '1.3.0', LAYERS: layer.gibs, STYLES: '',
+    FORMAT: layer.format || 'image/png', TRANSPARENT: 'true', CRS: 'EPSG:4326',
+    BBOX: `${box.lat0},${box.lon0},${box.lat1},${box.lon1}`,
+    WIDTH: String(size), HEIGHT: String(Math.round(size * (box.lat1 - box.lat0) / (box.lon1 - box.lon0))),
+  });
+  const t = layerDate(layer);
+  if (t) p.set('TIME', t);
+  return `${WMS}?${p}`;
+}
+
+/**
+ * Pick a snapped box around a view centre. Snapping keeps requests cacheable and
+ * stops a refetch on every small movement. Returns null when the view is too wide
+ * for a regional patch to add anything over the global image.
+ */
+export function detailBox(lat, lon, altitude, fovDeg) {
+  if (altitude > 1.1) return null;
+  const visible = Math.atan(Math.tan((fovDeg * Math.PI) / 360) * altitude) * (180 / Math.PI); // half-angle on the surface
+  const half = [3, 6, 12, 24, 45].find((h) => h >= visible * 1.5) ?? 45;
+  const step = half / 2;
+  const cLat = Math.max(-90 + half, Math.min(90 - half, Math.round(lat / step) * step));
+  const cLon = Math.max(-180 + half, Math.min(180 - half, Math.round(lon / step) * step));
+  return { lat0: cLat - half, lat1: cLat + half, lon0: cLon - half, lon1: cLon + half, half };
+}

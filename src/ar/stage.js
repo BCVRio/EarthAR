@@ -55,6 +55,7 @@ export class Stage {
     this.clock = new THREE.Clock();
     this.gyro = { enabled: false, alpha: 0, beta: 90, gamma: 0, orient: 0, has: false };
     this.viewOrbit = { yaw: 0, pitch: 0.12 };
+    this.zoom = 0; // 0 = whole globe in view, 1 = skimming the surface (viewer and camera modes)
     this.controllers = [];
     this.handlers = {};
     addEventListener('resize', () => this.resize());
@@ -210,14 +211,14 @@ export class Stage {
         const f = this.camera.getWorldDirection(new THREE.Vector3()); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
         this.placement = { f };
       }
-      const d = Math.max(1.0, r * 2.7);
+      const d = r + (Math.max(1.0, r * 2.7) - r) * this.zoomFactor;
       globe.anchor.position.copy(this.camera.position).addScaledVector(this.placement.f, d);
-      globe.anchor.position.y = this.camera.position.y - 0.12 + Math.max(0, r - 0.6) * 0.5;
+      globe.anchor.position.y = this.camera.position.y + (-0.12 + Math.max(0, r - 0.6) * 0.5) * this.zoomFactor;
     } else {
       globe.anchor.position.set(0, Math.max(1.25, r + 0.3), 0);
       this.human.position.set(-(r * 1.1 + 0.5), 0, -r * 0.3);
       this.human.visible = r >= 0.6; // only a useful reference once the globe is person-sized or bigger
-      this._viewerTarget = { c: globe.anchor.position.clone(), d: Math.max(1.5, r * 3.8) };
+      this._viewerTarget = { c: globe.anchor.position.clone(), d: r + (Math.max(1.5, r * 3.8) - r) * this.zoomFactor, r };
     }
     return true;
   }
@@ -248,6 +249,15 @@ export class Stage {
   }
   get worldLocked() { return this.mode === 'webxr'; }
 
+  /** Fraction of the default viewing altitude that remains at the current zoom. */
+  get zoomFactor() { return Math.pow(0.035, this.zoom); }
+  /** In the non-tracked modes pinch / wheel moves the viewer in; in tracked AR you walk in instead. */
+  get canZoom() { return this.mode !== 'webxr'; }
+  setZoom(z, globe) {
+    this.zoom = THREE.MathUtils.clamp(z, 0, 1);
+    if (globe && (globe.anchor.visible || this.mode === 'viewer')) this.place(globe, { fresh: false });
+  }
+
   orbitViewer(dx, dy) {
     this.viewOrbit.yaw -= dx; this.viewOrbit.pitch = THREE.MathUtils.clamp(this.viewOrbit.pitch + dy, -0.35, 1.2);
   }
@@ -273,11 +283,13 @@ export class Stage {
       setDeviceQuaternion(this.camera.quaternion, this.gyro.alpha * Math.PI / 180, this.gyro.beta * Math.PI / 180, this.gyro.gamma * Math.PI / 180, o);
     }
     if (this.mode === 'viewer' && this._viewerTarget) {
-      const { c, d } = this._viewerTarget; const { yaw, pitch } = this.viewOrbit;
+      const { c, d, r } = this._viewerTarget; const { yaw, pitch } = this.viewOrbit;
+      const near = Math.max(0.0015, Math.min(0.02, (d - r) * 0.25));
+      if (Math.abs(this.camera.near - near) > 1e-4) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
       const want = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(d).add(c);
       want.y = Math.max(0.25, want.y);
       // when a bottom sheet is open on a narrow screen, frame the globe in the space above it
-      this._lift = (this._lift ?? 0) + ((this.liftView ? 1 : 0) - (this._lift ?? 0)) * Math.min(1, dt * 4);
+      this._lift = (this._lift ?? 0) + ((this.liftView && this.zoom < 0.25 ? 1 : 0) - (this._lift ?? 0)) * Math.min(1, dt * 4);
       const look = c.clone(); look.y -= d * 0.27 * this._lift;
       want.sub(c).multiplyScalar(1 + 0.3 * this._lift).add(c); want.y -= d * 0.27 * this._lift;
       this.camera.position.lerp(want, Math.min(1, dt * 5));
