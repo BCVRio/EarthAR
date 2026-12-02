@@ -1,0 +1,277 @@
+// Rendering stage with three presentation modes behind one interface:
+//   'webxr'  – true world-tracked AR/MR (Android Chrome, Quest, other WebXR devices)
+//   'camera' – camera passthrough + device orientation (iOS Safari and anything without WebXR AR)
+//   'viewer' – plain 3D with a floor grid and a human-scale reference
+// Nothing in here depends on a vendor SDK.
+import * as THREE from 'three';
+
+export async function detectModes() {
+  let webxr = false;
+  try { webxr = !!(navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar'))); } catch { /* not available */ }
+  const camera = !!navigator.mediaDevices?.getUserMedia && matchMedia('(pointer: coarse)').matches;
+  return { webxr, camera, best: webxr ? 'webxr' : camera ? 'camera' : 'viewer' };
+}
+
+export class Stage {
+  constructor(canvas, video, overlayRoot) {
+    this.canvas = canvas; this.video = video; this.overlayRoot = overlayRoot;
+    this.mode = 'viewer';
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.xr.enabled = true;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.02, 2000);
+    this.camera.position.set(0, 1.5, 0);
+    this.scene.add(this.camera);
+    this.scene.add(new THREE.HemisphereLight(0xdff6ff, 0x24384a, 1.5));
+    const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(3, 6, 4); this.scene.add(key);
+
+    // placement reticle (WebXR hit-test)
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.125, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x59e6ff, transparent: true, opacity: 0.95 }));
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    this.reticle = new THREE.Group(); this.reticle.add(ring, dot); this.reticle.visible = false; this.reticle.matrixAutoUpdate = false;
+    this.scene.add(this.reticle);
+    this.hasHit = false;
+
+    // viewer-mode set dressing: floor grid + 1.7 m human reference
+    this.viewerSet = new THREE.Group();
+    const grid = new THREE.GridHelper(400, 400, 0x1d6f8a, 0x103446);
+    grid.material.transparent = true; grid.material.opacity = 0.55;
+    this.viewerSet.add(grid);
+    this.human = makeHuman();
+    this.viewerSet.add(this.human);
+    this.viewerSet.visible = false;
+    this.scene.add(this.viewerSet);
+
+    this.raycaster = new THREE.Raycaster();
+    this.placement = null;
+    this.frameCbs = [];
+    this.clock = new THREE.Clock();
+    this.gyro = { enabled: false, alpha: 0, beta: 90, gamma: 0, orient: 0, has: false };
+    this.viewOrbit = { yaw: 0, pitch: 0.12 };
+    this.controllers = [];
+    this.handlers = {};
+    addEventListener('resize', () => this.resize());
+    this.resize();
+    this.renderer.setAnimationLoop((t, frame) => this._frame(frame));
+  }
+
+  on(name, fn) { this.handlers[name] = fn; }
+  onFrame(fn) { this.frameCbs.push(fn); }
+
+  resize() {
+    if (this.renderer.xr.isPresenting) return;
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.fov = this.mode === 'camera' ? (h > w ? 62 : 42) : (h > w ? 58 : 42);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** The camera that is actually rendering (the XR view camera when presenting). */
+  get viewCamera() {
+    if (this.renderer.xr.isPresenting) {
+      const c = this.renderer.xr.getCamera();
+      return c.cameras?.[0] ?? c;
+    }
+    return this.camera;
+  }
+
+  rayFromScreen(clientX, clientY) {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.viewCamera);
+    return this.raycaster;
+  }
+
+  // ------------------------------------------------------------ modes
+  async start(mode) {
+    this.mode = mode;
+    document.body.dataset.mode = mode;
+    if (mode === 'webxr') await this._startXR();
+    else if (mode === 'camera') await this._startCamera();
+    this.viewerSet.visible = mode === 'viewer';
+    this.resize();
+  }
+
+  async _startXR() {
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay', 'local-floor', 'anchors', 'hand-tracking'],
+      domOverlay: { root: this.overlayRoot },
+    });
+    this.renderer.xr.setReferenceSpaceType('local');
+    await this.renderer.xr.setSession(session);
+    this.session = session;
+    // Phones give us a DOM overlay (the 2D HUD keeps working). Headsets and
+    // glasses do not: there the in-world panel and controller / hand rays take over.
+    this.hasDomOverlay = !!session.domOverlayState;
+    document.body.dataset.overlay = this.hasDomOverlay ? 'dom' : 'spatial';
+    const viewer = await session.requestReferenceSpace('viewer');
+    this.hitSource = await session.requestHitTestSource({ space: viewer });
+    session.addEventListener('end', () => { this.hitSource = null; this.session = null; this.handlers.sessionend?.(); });
+    this._setupControllers();
+  }
+
+  _setupControllers() {
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+    for (let i = 0; i < 2; i++) {
+      const c = this.renderer.xr.getController(i);
+      const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x59e6ff, transparent: true, opacity: 0.7 }));
+      line.scale.z = 3; line.visible = false; c.add(line);
+      c.userData = { line, squeezing: false, last: new THREE.Vector3() };
+      c.addEventListener('connected', (e) => { c.userData.source = e.data; line.visible = e.data.targetRayMode === 'tracked-pointer'; });
+      c.addEventListener('disconnected', () => { line.visible = false; });
+      c.addEventListener('select', () => {
+        if (this.hasDomOverlay && c.userData.source?.targetRayMode === 'screen') return; // phone taps arrive as pointer events
+        const m = new THREE.Matrix4().extractRotation(c.matrixWorld);
+        this.raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+        this.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m);
+        this.handlers.xrselect?.(this.raycaster);
+      });
+      c.addEventListener('squeezestart', () => { c.userData.squeezing = true; c.userData.last.setFromMatrixPosition(c.matrixWorld); this._grabDist = null; });
+      c.addEventListener('squeezeend', () => { c.userData.squeezing = false; this._grabDist = null; });
+      this.scene.add(c);
+      this.controllers.push(c);
+    }
+  }
+
+  _updateGrab() {
+    const held = this.controllers.filter((c) => c.userData.squeezing);
+    if (!held.length) return;
+    const p = held.map((c) => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld));
+    if (held.length === 2) {
+      const d = p[0].distanceTo(p[1]);
+      if (this._grabDist) this.handlers.grabscale?.(d / this._grabDist);
+      this._grabDist = d;
+    } else {
+      const c = held[0]; const delta = p[0].clone().sub(c.userData.last);
+      const cam = this.viewCamera;
+      const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      this.handlers.grabrotate?.(delta.dot(right) * 3.2, -delta.y * 3.2);
+    }
+    held.forEach((c, i) => c.userData.last.copy(p[i]));
+  }
+
+  async _startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      this.video.srcObject = stream;
+      await this.video.play();
+      this.video.hidden = false;
+    } catch (e) {
+      console.warn('camera unavailable, continuing in 3D', e);
+      this.mode = 'viewer'; document.body.dataset.mode = 'viewer';
+      return;
+    }
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') throw new Error('motion permission denied');
+      }
+      addEventListener('deviceorientation', (e) => {
+        if (e.alpha === null) return;
+        Object.assign(this.gyro, { alpha: e.alpha, beta: e.beta, gamma: e.gamma, has: true });
+      });
+      this.gyro.enabled = true;
+    } catch (e) { console.warn('device orientation unavailable', e); }
+  }
+
+  async end() { if (this.session) await this.session.end(); }
+
+  // ------------------------------------------------------------ placement
+  /** Where a globe of radius r should sit right now. Returns false if no surface found yet (WebXR). */
+  place(globe, { fresh = true } = {}) {
+    const r = globe.radius;
+    if (this.mode === 'webxr') {
+      if (fresh || !this.placement) {
+        const cam = this.viewCamera.getWorldPosition(new THREE.Vector3());
+        let p;
+        if (this.hasHit) p = new THREE.Vector3().setFromMatrixPosition(this.reticle.matrix);
+        else {
+          // no surface detected (common on headsets in open rooms): fall back to 1.2 m ahead on the floor plane
+          const f = this.viewCamera.getWorldDirection(new THREE.Vector3()); f.y = 0; f.normalize();
+          p = cam.clone().addScaledVector(f, 1.2); p.y = cam.y - 1.2;
+        }
+        const f = p.clone().sub(cam); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
+        this.placement = { p, f };
+      }
+      const { p, f } = this.placement;
+      globe.anchor.position.copy(p).addScaledVector(f, Math.max(0, r - 0.3)).add(new THREE.Vector3(0, r + 0.14, 0));
+    } else if (this.mode === 'camera') {
+      if (fresh || !this.placement) {
+        const f = this.camera.getWorldDirection(new THREE.Vector3()); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
+        this.placement = { f };
+      }
+      const d = Math.max(1.0, r * 2.7);
+      globe.anchor.position.copy(this.camera.position).addScaledVector(this.placement.f, d);
+      globe.anchor.position.y = this.camera.position.y - 0.12 + Math.max(0, r - 0.6) * 0.5;
+    } else {
+      globe.anchor.position.set(0, Math.max(1.25, r + 0.3), 0);
+      this.human.position.set(-(r * 1.1 + 0.5), 0, -r * 0.3);
+      this.human.visible = r >= 0.6; // only a useful reference once the globe is person-sized or bigger
+      this._viewerTarget = { c: globe.anchor.position.clone(), d: Math.max(1.5, r * 3.8) };
+    }
+    return true;
+  }
+
+  orbitViewer(dx, dy) {
+    this.viewOrbit.yaw -= dx; this.viewOrbit.pitch = THREE.MathUtils.clamp(this.viewOrbit.pitch + dy, -0.35, 1.2);
+  }
+
+  // ------------------------------------------------------------ frame
+  _frame(frame) {
+    const dt = Math.min(this.clock.getDelta(), 0.1);
+    if (frame && this.hitSource) {
+      const hits = frame.getHitTestResults(this.hitSource);
+      const ref = this.renderer.xr.getReferenceSpace();
+      const pose = hits.length ? hits[0].getPose(ref) : null;
+      this.hasHit = !!pose;
+      if (pose) this.reticle.matrix.fromArray(pose.transform.matrix);
+      this.reticle.visible = !!pose && this.showReticle;
+      this._updateGrab();
+    } else {
+      this.reticle.visible = false;
+    }
+    if (this.mode === 'camera' && this.gyro.enabled && this.gyro.has) {
+      const o = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180;
+      setDeviceQuaternion(this.camera.quaternion, this.gyro.alpha * Math.PI / 180, this.gyro.beta * Math.PI / 180, this.gyro.gamma * Math.PI / 180, o);
+    }
+    if (this.mode === 'viewer' && this._viewerTarget) {
+      const { c, d } = this._viewerTarget; const { yaw, pitch } = this.viewOrbit;
+      const want = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(d).add(c);
+      want.y = Math.max(0.25, want.y);
+      // when a bottom sheet is open on a narrow screen, frame the globe in the space above it
+      this._lift = (this._lift ?? 0) + ((this.liftView ? 1 : 0) - (this._lift ?? 0)) * Math.min(1, dt * 4);
+      const look = c.clone(); look.y -= d * 0.27 * this._lift;
+      want.sub(c).multiplyScalar(1 + 0.3 * this._lift).add(c); want.y -= d * 0.27 * this._lift;
+      this.camera.position.lerp(want, Math.min(1, dt * 5));
+      this.camera.lookAt(look);
+    }
+    for (const fn of this.frameCbs) fn(dt, frame);
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+const _zee = new THREE.Vector3(0, 0, 1), _euler = new THREE.Euler(), _q0 = new THREE.Quaternion();
+const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+function setDeviceQuaternion(q, alpha, beta, gamma, orient) {
+  _euler.set(beta, alpha, -gamma, 'YXZ');
+  q.setFromEuler(_euler).multiply(_q1).multiply(_q0.setFromAxisAngle(_zee, -orient));
+}
+
+function makeHuman() {
+  // flat 1.7 m pictogram: a quiet size reference for the 3D viewer
+  const c = document.createElement('canvas'); c.width = 128; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(120,225,255,0.9)';
+  g.beginPath(); g.arc(64, 44, 34, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.roundRect(22, 92, 84, 210, 36); g.fill();
+  g.beginPath(); g.roundRect(30, 270, 30, 236, 14); g.fill();
+  g.beginPath(); g.roundRect(68, 270, 30, 236, 14); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0.22, depthWrite: false }));
+  s.scale.set(0.425, 1.7, 1); s.center.set(0.5, 0);
+  return s;
+}

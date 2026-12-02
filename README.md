@@ -1,0 +1,113 @@
+# EarthAR — Redux
+
+A live, real-time data globe in augmented reality. It is a ground-up web remake of
+the original **earthXR** experience (Unity + Zappar), rebuilt with no vendor AR SDK,
+and extended from a fixed set of stories into a live planetary data tool.
+
+- **Live data on the globe** – NASA satellite layers (yesterday's true-colour Earth,
+  sea-surface temperature, sea ice, ozone, vegetation, dust and haze), the real
+  day/night line, and open natural events (wildfires, storms, volcanoes, icebergs,
+  earthquakes) plotted as they are reported.
+- **Tap anywhere to probe** – live temperature, wind, rain, air quality, UV and sea
+  conditions for any point on Earth.
+- **The six original stories** – polar ice, coral bleaching, deforestation,
+  desertification, ozone and the Great Pacific Garbage Patch, with the recovered
+  3D dioramas, animation, voice-over and sound, each now paired with live readings
+  from the place it is about.
+- **Any size** – from a 25 cm desk globe to a 40 m one you walk around.
+- **Any device** – one codebase, three presentation modes (see below).
+
+## Run it
+
+```bash
+npm install
+npm run dev -- --host     # https (self-signed) so phones on your network can use camera / WebXR
+npm run build             # static site in dist/
+```
+
+`NO_SSL=1 npm run dev` serves plain http for desktop-only work.
+
+Deployment is a static upload of `dist/`. `.github/workflows/deploy.yml` publishes to
+GitHub Pages; `public/CNAME` sets the custom domain (`earthar.bcvr.io`).
+AR requires HTTPS.
+
+## Presentation modes
+
+| Mode | Devices | What you get |
+| --- | --- | --- |
+| `webxr` | Android Chrome, Meta Quest browser, other WebXR AR devices | World-tracked placement with hit-testing. Phones keep the 2D HUD through the DOM overlay; headsets and glasses get the in-world panel and controller / hand rays. |
+| `camera` | iOS Safari, browsers without WebXR AR | Camera passthrough with device-orientation tracking. The globe floats in front of you rather than locking to the floor. |
+| `viewer` | Desktop | Plain 3D with a floor grid and a 1.7 m human silhouette for scale. |
+
+`src/ar/stage.js` picks the best mode and exposes one interface to the rest of the app.
+
+**Not yet verified on hardware:** everything here was developed and tested in a
+desktop browser (headless Chromium). The WebXR and camera paths, and the headset
+panel in `src/ui/spatialPanel.js`, follow the specs but have not been run on a
+phone or headset yet — expect a round of on-device tuning.
+
+## Controls
+
+- Drag to turn the globe, pinch / scroll to resize, tap a beacon for a story, tap the
+  surface to probe.
+- Headsets: trigger or pinch to select, grip to turn, grip with both hands and pull
+  apart to resize.
+
+## Data sources
+
+All free, key-less and CORS-enabled, so the site needs no backend.
+
+| Source | Used for |
+| --- | --- |
+| [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api) (WMS) | Satellite layers and the Blue Marble / Black Marble base maps |
+| [Open-Meteo](https://open-meteo.com) | Weather, air quality (CAMS) and marine conditions for stories and the probe |
+| [NASA EONET](https://eonet.gsfc.nasa.gov) | Open natural events |
+| [USGS](https://earthquake.usgs.gov/earthquakes/feed/) | Earthquakes M4.5+, past 24 h |
+
+Readings are cached for ten minutes and mirrored to `localStorage`, so a feed that is
+briefly down falls back to its last good value (shown with its own timestamp). Open-Meteo
+is free for non-commercial use up to 10,000 calls a day per visitor IP; a commercial
+deployment should use their paid tier.
+
+To add a layer, append an entry to `src/data/layers.js` with a GIBS layer name. To add
+a story metric, edit `storyMetrics()` in `src/data/live.js`.
+
+## Project layout
+
+```
+src/
+  main.js              app flow: intro → place → begin → explore ⇄ story / probe
+  ar/stage.js          renderer, the three modes, placement, XR controllers
+  scene/globe.js       Earth shader, atmosphere, beacons, event points, story animation
+  scene/earthModel.js  loads the recovered scene and rebuilds its Unity animation clips
+  data/live.js         live readings, events, sub-solar point
+  data/layers.js       satellite layer catalogue
+  content/stories.js   story text, audio, geography
+  ui/hud.js            2D interface      ui/spatialPanel.js   in-world interface for headsets
+public/assets/         earth.glb, base maps, audio
+recovered/ui/          original UI art, kept for reference
+tools/recover/         scripts used to extract the original build
+```
+
+## How the original was recovered
+
+The Unity project was lost, so the content was extracted from the published WebGL
+build (Unity 2022 LTS, IL2CPP, Zappar Universal AR):
+
+1. `tools/recover/decomp.py` – Brotli-decompress the `.unityweb` files.
+2. `tools/recover/unpack.py` – unpack the `UnityWebData1.0` archive to get `data.unity3d`.
+3. `tools/recover/export_glb.py` – walk the scene with [UnityPy](https://github.com/K0lb3/UnityPy)
+   and write one GLB: 284 meshes, 106 skins, materials and textures, plus all 28
+   animation clips decoded from Unity's streamed / constant curve format. Tracks that
+   glTF cannot express (object visibility, blend shapes) are stored in the scene
+   `extras` and re-attached at load time.
+
+Voice-over and sound effects were already AAC and are used as-is. The story text was
+transcribed from the baked reading-card images. The original C# (`Globe`,
+`AudioManager`, `AnimationEvents`, …) is compiled to WebAssembly and was not
+recovered; behaviour was rebuilt from the scene structure and animator states.
+
+What changed from the original: the low-poly cartoon Earth is replaced by real NASA
+imagery, the baked-image UI is rebuilt in HTML, and the red map pins are replaced by
+beacons. The six dioramas are the originals, at their original (low) texture
+resolution.

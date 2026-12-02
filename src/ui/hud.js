@@ -1,0 +1,100 @@
+// DOM heads-up display (phones, tablets, desktop). On headsets the same view
+// model is drawn by ui/spatialPanel.js instead.
+import { LAYERS } from '../data/layers.js';
+import { STORIES } from '../content/stories.js';
+import { eventStyle } from '../data/live.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export class Hud {
+  constructor(actions) {
+    this.a = actions;
+    this.el = { panel: $('#panel'), vitals: $('#vitals'), legend: $('#legend'), toast: $('#toast'), clock: $('#clock') };
+    $('#layer-row').innerHTML = LAYERS.map((l) => `<button class="chip" role="tab" data-layer="${l.id}" aria-selected="false">${esc(l.name)}</button>`).join('');
+    $('#story-row').innerHTML = STORIES.map((s) => `<button class="chip" data-story="${s.id}" style="--c:${s.color}"><span class="dot"></span>${esc(s.title)}</button>`).join('');
+    $('#layer-row').addEventListener('click', (e) => { const b = e.target.closest('[data-layer]'); if (b) this.a.layer(b.dataset.layer); });
+    $('#story-row').addEventListener('click', (e) => { const b = e.target.closest('[data-story]'); if (b) this.a.story(b.dataset.story); });
+    $('#btn-ar').onclick = () => this.a.start('ar');
+    $('#btn-3d').onclick = () => this.a.start('viewer');
+    $('#btn-place').onclick = () => this.a.place();
+    $('#btn-begin').onclick = () => this.a.begin();
+    $('#btn-reset').onclick = () => this.a.reset();
+    $('#btn-exit').onclick = () => this.a.exit();
+    $('#btn-sound').onclick = (e) => {
+      const b = e.currentTarget; const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Sound on' : 'Sound off'); this.a.sound(on);
+    };
+    const scale = $('#scale');
+    $('#btn-scale').onclick = (e) => { const open = scale.classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); };
+    $('#scale-range').addEventListener('input', (e) => this.a.scale(sliderToDiameter(+e.target.value)));
+    scale.querySelector('.presets').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) this.a.scale(+b.dataset.d, true); });
+    this.el.panel.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) this.a.panel(b.dataset.act); });
+    setInterval(() => this.tick(), 1000); this.tick();
+  }
+
+  tick() { this.el.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`; }
+  setState(s) { document.body.dataset.state = s; if (s !== 'explore') { $('#scale').classList.remove('open'); $('#btn-scale').setAttribute('aria-expanded', 'false'); } }
+  setPrompt(t) { $('#prompt-text').textContent = t || ''; }
+  setBoot(p, text) { $('#boot-bar').style.width = `${Math.round(p * 100)}%`; if (text) $('#boot-text').textContent = text; }
+  setModeNote(html, arLabel) { $('#mode-note').innerHTML = html; if (arLabel) $('#btn-ar').textContent = arLabel; }
+  hideArButton() { $('#btn-ar').style.display = 'none'; $('#btn-3d').className = 'primary'; }
+
+  toast(msg, ms = 3800) {
+    const t = this.el.toast; t.textContent = msg; t.classList.add('show');
+    clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  setScale(d, ratio) {
+    $('#scale-d').textContent = d < 10 ? `${d.toFixed(d < 1 ? 2 : 1)} m` : `${Math.round(d)} m`;
+    $('#scale-r').textContent = `1 : ${ratio.toLocaleString('en-US')}`;
+    $('#scale-range').value = String(diameterToSlider(d));
+  }
+
+  setLayer(id, loading) {
+    for (const b of document.querySelectorAll('[data-layer]')) {
+      b.setAttribute('aria-selected', String(b.dataset.layer === id));
+      b.classList.toggle('loading', loading && b.dataset.layer === id);
+    }
+    const l = LAYERS.find((x) => x.id === id);
+    const ramp = l.ramp ? `<span class="rng">${esc(l.range[0])}</span><span class="ramp" style="background:linear-gradient(90deg,${l.ramp.join(',')})"></span><span class="rng">${esc(l.range[1])}</span>` : '';
+    this.el.legend.innerHTML = `${ramp}<p>${esc(l.blurb)}</p>`;
+  }
+
+  setVitals(counts, sun) {
+    const parts = [];
+    for (const cat of ['wildfires', 'severeStorms', 'volcanoes', 'seaLakeIce', 'earthquakes']) {
+      if (!counts[cat]) continue;
+      const s = eventStyle(cat);
+      parts.push(`<span><i style="color:${s.color}"></i><b>${counts[cat]}</b> ${esc(s.label.toLowerCase())}${cat === 'earthquakes' ? ' M4.5+ · 24 h' : ''}</span>`);
+    }
+    if (sun) parts.push(`<span>sun overhead <b>${Math.abs(sun.lat).toFixed(1)}°${sun.lat >= 0 ? 'N' : 'S'} ${Math.abs(sun.lon).toFixed(0)}°${sun.lon >= 0 ? 'E' : 'W'}</b></span>`);
+    this.el.vitals.innerHTML = parts.join('');
+  }
+
+  /** view: { kicker, title, color, tiles, loading, meta, footnote, text, page, pages, links } */
+  renderPanel(v) {
+    const tiles = v.loading
+      ? Array.from({ length: 3 }, () => '<div class="tile skel"><p class="l">Live reading</p><p class="v">···</p><p class="n">contacting sensors</p></div>').join('')
+      : (v.tiles || []).map((t) => `<div class="tile ${t.tone || ''}"><p class="l">${esc(t.label)}</p><p class="v">${esc(t.value)}<small>${esc(t.unit || '')}</small></p><p class="n">${esc(t.note || '')}</p></div>`).join('');
+    const pager = v.pages ? `<span class="pg">${v.page + 1} / ${v.pages}</span><button class="pill" data-act="prev" ${v.page === 0 ? 'disabled' : ''}>Back</button><button class="pill go" data-act="next">${v.page + 1 < v.pages ? 'Next' : 'Done'}</button>` : '<span class="pg"></span><button class="pill go" data-act="close">Done</button>';
+    const links = v.links?.length ? `<div class="links">${v.links.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>` : '';
+    this.el.panel.style.setProperty('--pc', v.color || 'var(--accent)');
+    this.el.panel.innerHTML = `
+      <div class="p-head"><div class="t"><p class="p-kicker">${esc(v.kicker || '')}</p><h2 class="p-title">${esc(v.title)}</h2></div>
+        <button class="icon" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="p-body">
+        <div class="tiles">${tiles}</div>
+        ${v.meta ? `<p class="meta">${v.meta}</p>` : ''}
+        ${v.text ? `<p class="story-text">${esc(v.text)}</p>` : ''}${links}
+      </div>
+      <div class="p-foot">${pager}</div>`;
+    this.el.panel.querySelector('.p-body').scrollTop = 0;
+  }
+}
+
+// log slider: 0.25 m … 40 m diameter
+const D_MIN = 0.25, D_MAX = 40;
+export const sliderToDiameter = (v) => D_MIN * Math.pow(D_MAX / D_MIN, v / 1000);
+export const diameterToSlider = (d) => Math.round(1000 * Math.log(d / D_MIN) / Math.log(D_MAX / D_MIN));
+export const clampDiameter = (d) => Math.min(D_MAX, Math.max(D_MIN, d));

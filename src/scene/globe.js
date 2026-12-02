@@ -1,0 +1,467 @@
+// The data globe: a real-imagery Earth with a live day/night line, satellite data
+// layers, story beacons, live event points and the recovered story dioramas.
+//
+// Scene graph
+//   anchor  – world placement; uniform scale = globe radius in metres
+//     spin  – user rotation (unit sphere space: the Earth has radius 1 here)
+//       earth sphere, atmosphere, beacons, event points, probe pin
+//       stage – recovered EarthXR model, re-centred and scaled to the unit sphere
+import * as THREE from 'three';
+import { STORIES } from '../content/stories.js';
+import { eventStyle, subsolar } from '../data/live.js';
+
+const DEG = Math.PI / 180;
+// The recovered model's continents are rotated relative to a standard sphere
+// mapping; this aligns real imagery with the diorama / marker positions.
+const LON_SHIFT = 60 * DEG;
+const EARTH_KM = 12742;
+
+/** Unit direction (spin space) for a latitude / longitude in degrees. */
+export function dirFromLatLon(lat, lon, out = new THREE.Vector3()) {
+  const p = lat * DEG, l = lon * DEG + LON_SHIFT;
+  return out.set(Math.cos(p) * Math.cos(l), Math.sin(p), -Math.cos(p) * Math.sin(l));
+}
+export function latLonFromDir(d) {
+  const n = d.clone().normalize();
+  const lat = Math.asin(n.y) / DEG;
+  let lon = (Math.atan2(-n.z, n.x) - LON_SHIFT) / DEG;
+  lon = ((lon + 540) % 360) - 180;
+  return { lat, lon };
+}
+
+const EARTH_VERT = /* glsl */ `
+  varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos;
+  void main() {
+    vUv = uv; vObjN = normalize(position);
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vViewPos = mv.xyz; vViewN = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * mv;
+  }`;
+const EARTH_FRAG = /* glsl */ `
+  uniform sampler2D uDay, uNight, uData;
+  uniform vec3 uSun; uniform float uDataMix, uTime, uReveal, uGrid, uSunMix;
+  varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos;
+  float line(float v, float w) { float f = abs(fract(v - 0.5) - 0.5) / fwidth(v); return 1.0 - min(f / w, 1.0); }
+  void main() {
+    float y01 = vObjN.y * 0.5 + 0.5;
+    if (y01 > uReveal) discard;
+    vec3 day = texture2D(uDay, vUv).rgb;
+    vec3 night = texture2D(uNight, vUv).rgb;
+    float sunDot = dot(normalize(vObjN), uSun);
+    float dayAmt = mix(1.0, smoothstep(-0.10, 0.22, sunDot), uSunMix);
+    float lum = dot(day, vec3(0.299, 0.587, 0.114));
+    vec3 dayC = mix(vec3(lum), day, 0.92) * vec3(0.94, 1.0, 1.08) * mix(1.0, 0.72 + 0.5 * max(sunDot, 0.0), uSunMix);
+    float lights = clamp((night.r - night.b) * 7.0 + (dot(night, vec3(0.333)) - 0.32) * 2.5, 0.0, 1.0);
+    vec3 nightC = day * vec3(0.13, 0.20, 0.36) + vec3(1.0, 0.76, 0.42) * lights * 1.9;
+    vec3 col = mix(nightC, dayC, dayAmt);
+    // twilight band
+    col += vec3(1.0, 0.45, 0.18) * 0.07 * uSunMix * (1.0 - abs(smoothstep(-0.12, 0.2, sunDot) * 2.0 - 1.0));
+    // live data layer
+    vec4 d = texture2D(uData, vUv);
+    col = mix(col, col * 0.45, uDataMix * (1.0 - d.a) * 0.8);
+    col = mix(col, d.rgb, d.a * uDataMix * 0.94);
+    // graticule every 15 degrees
+    float g = max(line(vUv.x * 24.0, 0.9), line(vUv.y * 12.0, 0.9));
+    col += vec3(0.25, 0.85, 1.0) * g * 0.075 * uGrid;
+    // rim light
+    vec3 vn = normalize(vViewN); vec3 vd = normalize(-vViewPos);
+    float fr = pow(1.0 - clamp(dot(vn, vd), 0.0, 1.0), 4.0);
+    col += vec3(0.16, 0.62, 1.0) * fr * 0.55;
+    float edge = smoothstep(0.035, 0.0, uReveal - y01) * step(uReveal, 0.999);
+    col += vec3(0.5, 1.0, 1.0) * edge * 1.5;
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }`;
+const ATMO_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform float uPower, uGain;
+  varying vec3 vViewN; varying vec3 vViewPos;
+  void main() {
+    float c = clamp(-dot(normalize(vViewN), normalize(-vViewPos)), 0.0, 1.0);
+    float i = pow(clamp(c / 0.52, 0.0, 1.0), uPower);
+    gl_FragColor = vec4(uColor * i * uGain, i * uGain);
+    #include <colorspace_fragment>
+  }`;
+
+function glowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.16, 'rgba(255,255,255,0.9)');
+  grd.addColorStop(0.4, 'rgba(255,255,255,0.2)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function beamTexture() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 128, 0, 0);
+  grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 128);
+  return new THREE.CanvasTexture(c);
+}
+function labelSprite(text, color) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '600 40px "Chakra Petch", system-ui, sans-serif';
+  const w = Math.min(g.measureText(text.toUpperCase()).width + 56, 512);
+  const x0 = (512 - w) / 2;
+  g.fillStyle = 'rgba(3,14,24,0.78)';
+  g.beginPath(); g.roundRect(x0, 14, w, 68, 10); g.fill();
+  g.strokeStyle = color; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = color; g.fillRect(x0 + 12, 30, 5, 36);
+  g.fillStyle = '#eafcff'; g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillText(text.toUpperCase(), 256 + 6, 50, 440);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  s.scale.set(0.62, 0.62 * 96 / 512, 1);
+  return s;
+}
+
+export class Globe {
+  constructor(model, textures) {
+    this.model = model;
+    this.anchor = new THREE.Group();
+    this.spin = new THREE.Group();
+    this.anchor.add(this.spin);
+    this.radius = 0.25; // metres
+    this.anchor.scale.setScalar(this.radius);
+    this.time = 0;
+    this.stories = new Map();
+    this.activeStory = null;
+    this.pickables = [];
+    this._q0 = new THREE.Quaternion(); this._q1 = new THREE.Quaternion(); this._qt = 1;
+    this.autoRotate = true;
+    this.spinVel = new THREE.Vector2();
+
+    this._buildEarth(textures);
+    this._mountModel();
+    this._buildBeacons();
+    this._buildEvents();
+    this._buildProbe();
+    this.updateSun();
+    model.mixer.addEventListener('finished', (e) => this._onClipFinished(e));
+  }
+
+  // ---------------------------------------------------------------- build
+  _buildEarth({ day, night }) {
+    const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); blank.needsUpdate = true;
+    this.blank = blank;
+    this.uniforms = {
+      uDay: { value: day }, uNight: { value: night }, uData: { value: blank },
+      uSun: { value: new THREE.Vector3(1, 0, 0) }, uDataMix: { value: 0 }, uTime: { value: 0 },
+      uReveal: { value: 0 }, uGrid: { value: 1 }, uSunMix: { value: 1 },
+    };
+    this.earth = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 160, 80),
+      new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: EARTH_VERT, fragmentShader: EARTH_FRAG }),
+    );
+    this.earth.rotation.y = LON_SHIFT;
+    this.earth.name = 'EarthSphere';
+    this.spin.add(this.earth);
+
+    const atmo = (scale, side, power, gain, color) => new THREE.Mesh(
+      new THREE.SphereGeometry(scale, 96, 48),
+      new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(color) }, uPower: { value: power }, uGain: { value: gain } },
+        vertexShader: EARTH_VERT, fragmentShader: ATMO_FRAG, side, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    this.halo = atmo(1.17, THREE.BackSide, 2.4, 0.95, '#2aa8ff');
+    this.spin.add(this.halo);
+
+    // orbit rings – a quiet "instrument" motif
+    this.rings = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#59e6ff', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    for (const [r, tilt, roll] of [[1.34, 0.42, 0.2], [1.52, -0.3, 1.1]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0022, 6, 220), ringMat);
+      ring.rotation.set(Math.PI / 2 + tilt, roll, 0);
+      const sat = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 10), new THREE.MeshBasicMaterial({ color: '#c8f8ff' }));
+      sat.position.set(r, 0, 0);
+      const pivot = new THREE.Group(); pivot.add(sat); ring.add(pivot); ring.userData.pivot = pivot;
+      this.rings.add(ring);
+    }
+    this.anchor.add(this.rings); // rings do not follow user spin
+  }
+
+  _mountModel() {
+    const { root } = this.model;
+    // Measure the original low-poly Earth, then hide it: the stage is re-centred
+    // and scaled so that its surface matches the unit sphere.
+    const src = root.getObjectByName('Earth__mesh');
+    src.updateWorldMatrix(true, false);
+    const pos = (src.isMesh ? src : src.children[0]).geometry.attributes.position;
+    const box = new THREE.Box3().setFromBufferAttribute(pos);
+    const c = box.getCenter(new THREE.Vector3());
+    let sum = 0; const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i += 3) sum += v.fromBufferAttribute(pos, i).distanceTo(c);
+    const r = sum / Math.ceil(pos.count / 3);
+    src.visible = false;
+    root.getObjectByName('Earth')?.traverse((o) => { if (o.isMesh) o.visible = false; });
+    const markers = root.getObjectByName('Markers');
+    this.markerDirs = {};
+    root.updateMatrixWorld(true);
+    for (const s of STORIES) {
+      const m = root.getObjectByName(s.marker);
+      const lm = root.getObjectByName(s.landmark);
+      const p = (m || lm).getWorldPosition(new THREE.Vector3()).sub(c);
+      this.markerDirs[s.id] = p.normalize();
+    }
+    if (markers) markers.visible = false;
+    this.stage = new THREE.Group();
+    this.stage.scale.setScalar(0.985 / r);
+    this.stage.position.copy(c).multiplyScalar(-0.985 / r);
+    this.stage.add(root);
+    this.spin.add(this.stage);
+
+    for (const s of STORIES) {
+      const node = root.getObjectByName(s.landmark);
+      const actions = {};
+      for (const [k, name] of Object.entries(s.clips)) {
+        const clip = this.model.clips.get(name);
+        if (!clip) { console.warn('missing clip', name); continue; }
+        const a = this.model.mixer.clipAction(clip);
+        a.clampWhenFinished = true;
+        a.setLoop(k === 'loop' ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+        actions[k] = a;
+      }
+      const st = { story: s, node, actions, state: 'off', current: null };
+      this.stories.set(s.id, st);
+      this._setAction(st, 'off');
+      if (node) node.visible = false;
+    }
+    this.model.mixer.update(0);
+  }
+
+  _buildBeacons() {
+    this.beacons = new THREE.Group();
+    this.spin.add(this.beacons);
+    const beamTex = beamTexture();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const s of STORIES) {
+      const dir = this.markerDirs[s.id];
+      const g = new THREE.Group();
+      g.position.copy(dir).multiplyScalar(1.005);
+      g.quaternion.setFromUnitVectors(up, dir);
+      const color = new THREE.Color(s.color);
+      const add = (geo, opts) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, ...opts }));
+        g.add(m); return m;
+      };
+      const ringGeo = new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2);
+      const base = add(ringGeo, { opacity: 0.9 }); base.scale.setScalar(0.05);
+      const pulse = add(ringGeo, { opacity: 0.6 });
+      const beam = add(new THREE.CylinderGeometry(0.004, 0.012, 0.3, 12, 1, true).translate(0, 0.15, 0), { map: beamTex, opacity: 0.85 });
+      const gem = add(new THREE.OctahedronGeometry(0.03, 0), { opacity: 0.95, blending: THREE.NormalBlending });
+      gem.position.y = 0.33;
+      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.046, 0)), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
+      wire.position.y = 0.33; g.add(wire);
+      const label = labelSprite(s.short, s.color); label.position.y = 0.47; g.add(label);
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.y = 0.22; hit.userData.pick = { type: 'story', id: s.id }; g.add(hit);
+      this.pickables.push(hit);
+      g.userData = { pulse, gem, wire, beam, label, phase: Math.random() };
+      g.scale.setScalar(0.0001);
+      this.beacons.add(g);
+      this.stories.get(s.id).beacon = g;
+    }
+    this.beaconsShown = 0; this.beaconsTarget = 0;
+    this.earth.userData.pick = { type: 'earth' };
+  }
+
+  _buildEvents() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute([], 3));
+    this.eventMat = new THREE.PointsMaterial({ size: 0.06, map: glowTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+    this.eventPoints = new THREE.Points(geo, this.eventMat);
+    this.eventPoints.frustumCulled = false;
+    this.eventPoints.visible = false;
+    this.spin.add(this.eventPoints);
+    this.eventList = [];
+  }
+
+  _buildProbe() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2), mat); ring.scale.setScalar(0.035);
+    const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 40).rotateX(-Math.PI / 2), mat.clone());
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.14, 6).translate(0, 0.07, 0), mat);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 12), new THREE.MeshBasicMaterial({ color: '#ffffff' })); dot.position.y = 0.14;
+    g.add(ring, ring2, stem, dot); g.userData.pulse = ring2; g.visible = false;
+    this.probePin = g; this.spin.add(g);
+  }
+
+  // ---------------------------------------------------------------- state
+  setRadius(m) {
+    this.radius = m;
+    this.anchor.scale.setScalar(m);
+  }
+  get scaleLabel() {
+    const d = this.radius * 2;
+    const ratio = Math.round((EARTH_KM * 1000) / d);
+    return { diameter: d, ratio };
+  }
+  updateSun(date = new Date()) {
+    const s = subsolar(date); this.sun = s;
+    // the shader works in the sphere's object space (before LON_SHIFT)
+    const p = s.lat * DEG, l = s.lon * DEG;
+    this.uniforms.uSun.value.set(Math.cos(p) * Math.cos(l), Math.sin(p), -Math.cos(p) * Math.sin(l));
+  }
+  setLayerTexture(tex, { sunMix = 0.25 } = {}) {
+    const old = this.uniforms.uData.value;
+    this.uniforms.uData.value = tex || this.blank;
+    this._dataTarget = tex ? 1 : 0;
+    this._sunTarget = tex ? sunMix : 1;
+    if (old && old !== this.blank && old !== tex) old.dispose();
+  }
+  showBeacons(on) { this.beaconsTarget = on ? 1 : 0; }
+  reveal() { this._revealing = true; this.uniforms.uReveal.value = 0; }
+
+  setEvents(list) {
+    this.eventList = list;
+    const pos = [], col = []; const c = new THREE.Color(); const v = new THREE.Vector3();
+    for (const e of list) {
+      dirFromLatLon(e.lat, e.lon, v).multiplyScalar(1.012);
+      pos.push(v.x, v.y, v.z); c.set(eventStyle(e.cat).color); col.push(c.r, c.g, c.b);
+    }
+    const g = this.eventPoints.geometry;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeBoundingSphere();
+  }
+  showEvents(on) { this.eventPoints.visible = on; }
+
+  setProbe(dir) {
+    if (!dir) { this.probePin.visible = false; return; }
+    this.probePin.visible = true;
+    this.probePin.position.copy(dir).multiplyScalar(1.004);
+    this.probePin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  }
+
+  // ---------------------------------------------------------------- stories
+  _setAction(st, key) {
+    const next = st.actions[key];
+    if (st.current && st.current !== next) st.current.stop();
+    if (next) { next.reset().play(); }
+    st.current = next; st.state = key;
+  }
+  _onClipFinished(e) {
+    for (const st of this.stories.values()) {
+      if (e.action !== st.current) continue;
+      if (st.state === 'start') this._setAction(st, 'loop');
+      else if (st.state === 'end') { this._setAction(st, 'off'); if (st.node) st.node.visible = false; }
+    }
+  }
+  enterStory(id) {
+    if (this.activeStory && this.activeStory !== id) this.exitStory();
+    const st = this.stories.get(id); if (!st) return;
+    this.activeStory = id;
+    if (st.node) st.node.visible = true;
+    this._setAction(st, 'start');
+    this.autoRotate = false;
+  }
+  exitStory() {
+    const st = this.stories.get(this.activeStory); if (!st) return;
+    this.activeStory = null;
+    if (st.state !== 'off') this._setAction(st, 'end');
+  }
+
+  /** Rotate the globe so a direction (spin space) faces the viewer, tilted toward up. */
+  focus(dir, camera, upBias = 0.55) {
+    const camPos = camera.getWorldPosition(new THREE.Vector3());
+    const centre = this.anchor.getWorldPosition(new THREE.Vector3());
+    const toCam = camPos.sub(centre); toCam.y = 0;
+    if (toCam.lengthSq() < 1e-6) toCam.set(0, 0, 1);
+    toCam.normalize();
+    const target = toCam.multiplyScalar(1 - upBias).add(new THREE.Vector3(0, upBias, 0)).normalize();
+    // Keep north as upright as possible: map the local (dir, east, north) frame onto
+    // the same frame built around the target direction. Falls back to the shortest
+    // arc at the poles, where "east" is undefined.
+    const Y = new THREE.Vector3(0, 1, 0);
+    const frame = (d) => {
+      const e = new THREE.Vector3().crossVectors(Y, d);
+      if (e.lengthSq() < 1e-4) return null;
+      e.normalize();
+      return new THREE.Matrix4().makeBasis(e, new THREE.Vector3().crossVectors(d, e), d);
+    };
+    const ml = frame(dir), mw = frame(target);
+    this._q0.copy(this.spin.quaternion);
+    if (ml && mw) {
+      this._q1.setFromRotationMatrix(mw.multiply(ml.transpose()));
+    } else {
+      const cur = dir.clone().applyQuaternion(this.spin.quaternion);
+      this._q1.copy(new THREE.Quaternion().setFromUnitVectors(cur, target).multiply(this.spin.quaternion));
+    }
+    this._qt = 0;
+    this.spinVel.set(0, 0);
+  }
+  focusStory(id, camera) { this.focus(this.markerDirs[id], camera, id === 'ozone' ? 0.15 : 0.55); }
+
+  /** Drag rotation: yaw about world up, pitch about the camera's right axis. */
+  rotateBy(dx, dy, camera) {
+    this._qt = 1; this.autoRotate = false;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx);
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(right, dy));
+    this.spin.quaternion.premultiply(q);
+    this.spinVel.set(dx, dy);
+  }
+
+  /** @returns {{type:'story',id}|{type:'earth',lat,lon,dir}|null} */
+  pick(raycaster, { beacons = true, earth = true } = {}) {
+    const targets = [];
+    if (beacons && this.beaconsShown > 0.5) targets.push(...this.pickables);
+    if (earth) targets.push(this.earth);
+    const hits = raycaster.intersectObjects(targets, false);
+    if (!hits.length) return null;
+    const earthHit = hits.find((h) => h.object === this.earth);
+    const beaconHit = hits.find((h) => h.object !== this.earth);
+    if (beaconHit && (!earthHit || beaconHit.distance < earthHit.distance + 0.06 * this.radius)) return beaconHit.object.userData.pick;
+    if (earthHit) {
+      const dir = this.spin.worldToLocal(earthHit.point.clone()).normalize();
+      return { type: 'earth', dir, ...latLonFromDir(dir) };
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- frame
+  update(dt, camera) {
+    this.time += dt;
+    const u = this.uniforms;
+    u.uTime.value = this.time;
+    if (this._revealing) { u.uReveal.value = Math.min(1, u.uReveal.value + dt / 1.6); if (u.uReveal.value >= 1) this._revealing = false; }
+    const ease = (cur, target, rate) => cur + (target - cur) * Math.min(1, dt * rate);
+    u.uDataMix.value = ease(u.uDataMix.value, this._dataTarget ?? 0, 3);
+    u.uSunMix.value = ease(u.uSunMix.value, this._sunTarget ?? 1, 3);
+
+    if (this._qt < 1) {
+      this._qt = Math.min(1, this._qt + dt / 1.1);
+      const k = this._qt * this._qt * (3 - 2 * this._qt);
+      this.spin.quaternion.slerpQuaternions(this._q0, this._q1, k);
+    } else if (this.autoRotate) {
+      this.spin.rotateY(dt * 0.05);
+    }
+
+    this.model.mixer.update(dt);
+
+    this.beaconsShown = ease(this.beaconsShown, this.beaconsTarget, 4);
+    for (const st of this.stories.values()) {
+      const b = st.beacon; const d = b.userData;
+      const active = this.activeStory === st.story.id;
+      const show = this.beaconsShown * (this.activeStory && !active ? 0.55 : 1) * (active ? 0.0001 : 1);
+      b.scale.setScalar(Math.max(0.0001, ease(b.scale.x, show, 6)));
+      const t = (this.time * 0.45 + d.phase) % 1;
+      d.pulse.scale.setScalar(0.05 + t * 0.14); d.pulse.material.opacity = 0.7 * (1 - t);
+      d.gem.rotation.y = d.wire.rotation.y = this.time * 1.2 + d.phase * 6;
+      d.gem.position.y = d.wire.position.y = 0.33 + Math.sin(this.time * 1.6 + d.phase * 6) * 0.012;
+    }
+    this.eventMat.size = 0.042 + 0.012 * Math.sin(this.time * 3);
+    if (this.probePin.visible) {
+      const t = (this.time * 0.8) % 1; const p = this.probePin.userData.pulse;
+      p.scale.setScalar(0.035 + t * 0.11); p.material.opacity = 0.8 * (1 - t);
+    }
+    for (const ring of this.rings.children) ring.userData.pivot.rotation.z += dt * 0.25;
+    this.rings.rotation.y += dt * 0.03;
+  }
+}
