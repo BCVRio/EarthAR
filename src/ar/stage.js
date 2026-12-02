@@ -338,7 +338,7 @@ export class Stage {
       const o = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180;
       setDeviceQuaternion(this.camera.quaternion, this.gyro.alpha * Math.PI / 180, this.gyro.beta * Math.PI / 180, this.gyro.gamma * Math.PI / 180, o);
     }
-    if (this.mode === 'viewer' && this._viewerTarget) {
+    if (this.mode === 'viewer' && this._viewerTarget && !this.freeze) {
       const { c, d, r } = this._viewerTarget; const { yaw, pitch } = this.viewOrbit;
       const near = Math.max(0.0015, Math.min(0.02, (d - r) * 0.25));
       if (Math.abs(this.camera.near - near) > 1e-4) { this.camera.near = near; this.camera.updateProjectionMatrix(); }

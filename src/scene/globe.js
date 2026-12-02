@@ -325,6 +325,18 @@ export class Globe {
     const hit = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshBasicMaterial({ visible: false }));
     hit.userData.pick = { type: 'iss' };
     g.add(body, panels, glow, label, hit); g.visible = false;
+    if (!PROFILE.lite) {
+      // swap the placeholder boxes for the detailed station once it has downloaded
+      new GLTFLoader().loadAsync('assets/actors/iss.glb').then((gltf) => {
+        const m = gltf.scene; const box = new THREE.Box3().setFromObject(m);
+        const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+        const k = 0.11 / Math.max(size.x, size.y, size.z);
+        m.scale.setScalar(k); m.position.set(-c.x * k, -c.y * k, -c.z * k);
+        m.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ map: o.material.map }); } }); // self-lit: it is a marker, not part of the scene lighting
+        const holder = new THREE.Group(); holder.add(m); holder.rotation.x = -Math.PI / 2; // lay it flat against its orbit
+        g.add(holder); body.visible = panels.visible = false;
+      }).catch(() => { /* keep the placeholder */ });
+    }
     this.iss = g; this.issHit = hit; this.spin.add(g);
     this._issFrom = new THREE.Vector3(); this._issTo = new THREE.Vector3(); this._issT = 1;
   }

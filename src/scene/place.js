@@ -15,7 +15,7 @@ import * as THREE from 'three';
 const M_PER_DEG = 111320;
 const LEVELS = 4;
 const RATIO = 8;
-export const E_MAX = 260000; // metres, half-width of the view when fully zoomed out
+export const E_MAX = 480000; // metres per ground unit when fully zoomed out (matches the closest globe view)
 export const E_MIN = 55;     // about 110 m across: a camera roughly 50-100 m up
 
 const imageUrl = (lat, lon, half, size) => {
@@ -31,32 +31,31 @@ const FRAG = /* glsl */ `
   uniform sampler2D uTex[${LEVELS}];
   uniform vec3 uBox[${LEVELS}];   // xy = level centre relative to view centre (metres east, north), z = half-width (metres)
   uniform float uHas[${LEVELS}];
-  uniform float uE, uTime, uFade;
+  uniform float uE, uTime, uFade, uHazeAmt;
+  uniform vec2 uEdge, uHazeR;     // where the ground fades out / hazes over, in ground units from the centre
+  uniform vec3 uHaze;
   varying vec2 vP;
   vec4 level(sampler2D t, vec3 box, float has, vec2 m) {
     vec2 uv = (m - box.xy) / (2.0 * box.z) + 0.5;
     vec2 e = min(uv, 1.0 - uv);
-    float inside = smoothstep(0.0, 0.02, min(e.x, e.y)) * has;
+    float inside = smoothstep(0.0, 0.09, min(e.x, e.y)) * has;  // wide feather: neighbouring levels differ in tone
     return vec4(texture2D(t, clamp(uv, 0.0, 1.0)).rgb, inside);
   }
   void main() {
     float r = length(vP);
-    if (r > 1.0) discard;
     vec2 m = vec2(vP.x, -vP.y) * uE;            // +x east, -z north
-    vec3 col = vec3(0.02, 0.06, 0.10);
+    vec3 col = uHaze;
     vec4 c;
     // coarsest first, finer levels painted over wherever they have data
     c = level(uTex[3], uBox[3], uHas[3], m); col = mix(col, c.rgb, c.a);
     c = level(uTex[2], uBox[2], uHas[2], m); col = mix(col, c.rgb, c.a);
     c = level(uTex[1], uBox[1], uHas[1], m); col = mix(col, c.rgb, c.a);
     c = level(uTex[0], uBox[0], uHas[0], m); col = mix(col, c.rgb, c.a);
-    // instrument rim + soft edge
-    float rim = smoothstep(0.965, 0.985, r) * (1.0 - smoothstep(0.985, 1.0, r));
-    col += vec3(0.25, 0.9, 1.0) * rim * 0.9;
-    col *= 1.0 - 0.35 * smoothstep(0.75, 1.0, r);
-    float sweep = smoothstep(0.012, 0.0, abs(r - fract(uTime * 0.12))) * 0.10;
-    col += vec3(0.3, 0.9, 1.0) * sweep;
-    gl_FragColor = vec4(col, uFade * (1.0 - smoothstep(0.992, 1.0, r)));
+    // distance haze toward the horizon, then a soft fade: no hard edge anywhere
+    col = mix(col, uHaze, smoothstep(uHazeR.x, uHazeR.y, r) * uHazeAmt);
+    float a = uFade * (1.0 - smoothstep(uEdge.x, uEdge.y, r));
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(col, a);
     #include <colorspace_fragment>
   }`;
 
@@ -74,10 +73,11 @@ export class Place {
       uTex: { value: this.levels.map((l) => l.tex) },
       uBox: { value: this.levels.map(() => new THREE.Vector3(0, 0, 1)) },
       uHas: { value: this.levels.map(() => 0) },
-      uE: { value: this.E }, uTime: { value: 0 }, uFade: { value: 0 },
+      uE: { value: this.E }, uTime: { value: 0 }, uFade: { value: 0 }, uHazeAmt: { value: 1 },
+      uEdge: { value: new THREE.Vector2(30, 58) }, uHazeR: { value: new THREE.Vector2(4, 34) }, uHaze: { value: new THREE.Color('#0b2536') },
     };
     this.disc = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 128).rotateX(-Math.PI / 2),
+      new THREE.CircleGeometry(60, 96).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: true }),
     );
     this.disc.userData.pick = { type: 'ground' };
@@ -88,12 +88,24 @@ export class Place {
   }
 
   get active() { return this.root.visible; }
+  /** World pose of the ground: 1 ground unit = `scale` metres in the room and `E` metres on Earth. */
+  setPose(pos, quat, scale) { this.root.position.copy(pos); this.root.quaternion.copy(quat); this.root.scale.setScalar(scale); }
+  /**
+   * 'horizon': the ground runs off into haze, for views where the camera frames it.
+   * 'table': a soft-edged patch about 2 units across, for standing around in a room.
+   */
+  setStyle(style) {
+    const u = this.uniforms;
+    if (style === 'table') { u.uEdge.value.set(0.8, 1.45); u.uHazeAmt.value = 0; }
+    else { u.uEdge.value.set(30, 58); u.uHazeR.value.set(4, 34); u.uHazeAmt.value = 1; }
+  }
   /** Rough equivalent camera height for the current view, for display. */
   get altitude() { return this.E * 0.9; }
 
   open(lat, lon, E) {
     this.lat = lat; this.lon = lon; this.E = E;
     this.root.visible = true; this.fadeTarget = 1;
+    for (const l of this.levels) { l.failedKey = null; }
     this._refresh(true);
   }
   close() { this.fadeTarget = 0; }
@@ -102,6 +114,7 @@ export class Place {
   prepare(lat, lon, Etarget) {
     this.lat = lat; this.lon = lon; this.locked = true;
     this._setWants(Etarget);
+    this._refresh(true);
   }
   unlock() { this.locked = false; }
 
@@ -143,6 +156,7 @@ export class Place {
     for (const [k, l] of this.levels.entries()) {
       const w = l.want;
       if (!w || w.key === l.key || w.key === l.loading) continue;
+      if (w.half > 8.5e6) continue; // wider than the map itself
       if (!force && this.pending >= 3) continue;
       l.loading = w.key; this.pending++;
       const img = new Image(); img.crossOrigin = 'anonymous';
@@ -169,7 +183,7 @@ export class Place {
 
   update(dt) {
     this.time += dt;
-    this.fade += (this.fadeTarget - this.fade) * Math.min(1, dt * 5);
+    this.fade += (this.fadeTarget - this.fade) * Math.min(1, dt * 4);
     if (this.fadeTarget === 0 && this.fade < 0.01 && this.root.visible) { this.root.visible = false; this.fade = 0; }
     if (!this.root.visible) return;
     this._tick = (this._tick ?? 0) - dt;
@@ -184,7 +198,7 @@ export class Place {
       const east = (it.lon - this.lon) * M_PER_DEG * cos, north = (it.lat - this.lat) * M_PER_DEG;
       const s = it.footprint / this.E;                // footprint in disc units
       const x = east / this.E, z = -north / this.E;
-      const inView = Math.hypot(x, z) < 1.0 - Math.min(0.5, s * 0.5) + 0.3;
+      const inView = Math.hypot(x, z) < 6;
       it.object.visible = inView && s > 0.015 && this.fade > 0.2;
       it.object.position.set(x, 0.002, z);
       it.object.scale.setScalar(Math.min(s, 3.5) * this.fade);

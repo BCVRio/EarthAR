@@ -63,8 +63,7 @@ async function boot() {
   globe.anchor.visible = false;
   stage.scene.add(globe.anchor);
   surface = new Place({ imageSize: PROFILE.lite ? 512 : 1024 });
-  surface.root.position.y = -0.3;
-  globe.anchor.add(surface.root);
+  stage.scene.add(surface.root);
   surface.onError = () => hud.setDetail('Aerial imagery unavailable — retrying');
   spatial = new SpatialPanel(stage, globe, { story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f) });
   stage.onFrame((dt) => {
@@ -167,7 +166,6 @@ function begin() {
   audio.play(UI_SFX.begin);
   globe.showBeacons(true);
   globe.showEvents(true);
-  for (const s of STORIES) if (s.upgrade) globe.loadDiorama(s); // warm the cache so a story opens without a wait
   setLayer(app.layer);
   setState('explore');
 }
@@ -208,7 +206,7 @@ function zoomBy(f) {
   // at the closest globe zoom (or on any zoom-in where the device is tracked), drop into the surface view
   if (f > 1 && (!stage.canZoom || stage.zoom >= 0.999) && ['explore', 'probe'].includes(app.state)) {
     const v = globe.viewFocus(stage.viewCamera);
-    enterSurface(v.lat, v.lon, E_MAX);
+    enterSurface(v.lat, v.lon, E_MAX * 0.35);
     return;
   }
   if (!stage.canZoom) return;
@@ -217,67 +215,126 @@ function zoomBy(f) {
 }
 
 // ------------------------------------------------------------------ surface view (flying down to a place)
-function sizeSurface() {
-  // the terrain table takes the globe's place; keep it a usable size however big the globe is
-  // (in the untracked views the camera frames it, so it can simply fill the screen)
-  surface.root.scale.setScalar(stage.tracked ? Math.min(1.25, 0.9 / globe.radius) : 2.3); // at most ~1.8 m across in the room
-  surface.root.position.y = stage.tracked ? -0.3 : -0.62;
+const EARTH_M = 6371000;
+/** World pose of the patch of globe surface at a lat / lon: x east, y outward, z south. */
+function tangentPose(lat, lon) {
+  const d = dirFromLatLon(lat, lon);
+  const east = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), d);
+  if (east.lengthSq() < 1e-6) east.set(1, 0, 0);
+  east.normalize();
+  const south = new THREE.Vector3().crossVectors(east, d);
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(east, d, south));
+  return { pos: globe.spin.localToWorld(d.clone().multiplyScalar(1.003)), quat: globe.spin.getWorldQuaternion(new THREE.Quaternion()).multiply(q) };
 }
-/** Swap between globe and surface behind a short flash, like breaking through cloud. */
-function swap(toSurface, lat, lon, E) {
-  return new Promise((resolve) => hud.flash(() => {
-    sizeSurface();
-    globe.setVisible(!toSurface);
-    app.surface = toSurface;
-    document.body.dataset.surface = toSurface ? '1' : '';
-    stage.setZoom(0, globe);
-    stage.viewOrbit.pitch = toSurface ? 0.72 : 0.12;
-    if (toSurface) surface.open(lat, lon, E); else { surface.close(); hud.setDetail(''); detailKey = null; }
-    hud.setZoom(0, true);
-    resolve();
-  }));
+/** Where the ground should come to rest once we have arrived. */
+function restPose() {
+  const cam = stage.viewCamera;
+  const camPos = cam.getWorldPosition(new THREE.Vector3());
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+  if (stage.tracked) {
+    // a soft-edged map at table height in front of the viewer, north pointing away from them
+    const f = fwd.clone(); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
+    const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+    const pos = camPos.clone().addScaledVector(f, 1.05);
+    const floor = stage.placement?.p?.y ?? camPos.y - 1.4;
+    pos.y = Math.max(floor + 0.7, camPos.y - 0.6);
+    const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(r, new THREE.Vector3(0, 1, 0), f.clone().negate()));
+    return { pos, quat, scale: 0.72 };
+  }
+  // camera-framed views: ground tilted away to a horizon, the place itself a metre ahead
+  const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).normalize();
+  const tilt = 52 * Math.PI / 180;
+  const normal = fwd.clone().negate().multiplyScalar(Math.cos(tilt)).addScaledVector(up, Math.sin(tilt)).normalize();
+  const south = new THREE.Vector3().crossVectors(right, normal).normalize();
+  const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, normal, south));
+  const narrow = innerWidth < 900;
+  const pos = camPos.clone().addScaledVector(fwd, 1.0).addScaledVector(up, narrow ? 0.08 : -0.1);
+  const half = Math.tan(((cam.fov ?? 50) * Math.PI) / 360);
+  return { pos, quat, scale: half * Math.min(1, cam.aspect ?? 1) * 1.05 };
 }
-function enterSurface(lat, lon, E) { return queueTravel(() => (app.surface ? null : _enterSurface(lat, lon, E))); }
-async function _enterSurface(lat, lon, E) {
-  app.flying = true;
-  await swap(true, lat, lon, E);
-  app.flying = false;
+/** Bring the ground in over the globe exactly where we are looking, so there is no cut. */
+async function handOver(lat, lon) {
+  const t = tangentPose(lat, lon);
+  // at true globe scale in the camera-framed views; a visible patch on the globe in a room
+  const scale = stage.tracked ? globe.radius * 0.28 : (E_MAX * globe.radius) / EARTH_M;
+  surface.setStyle(stage.tracked ? 'table' : 'horizon');
+  surface.setPose(t.pos, t.quat, scale);
+  surface.open(lat, lon, E_MAX);
+  app.surface = true; document.body.dataset.surface = '1';
+  await tween(0.55, () => {});
+  stage.freeze = true;
+  globe.setVisible(false);
+  return { pos: t.pos.clone(), quat: t.quat.clone(), scale };
 }
+/** Ease the ground from one pose to another while `fn` runs alongside. */
+function settle(from, to, dur, fn) {
+  const p = new THREE.Vector3(), q = new THREE.Quaternion();
+  return tween(dur, (k) => {
+    const e = easeInOut(k);
+    p.lerpVectors(from.pos, to.pos, e); q.slerpQuaternions(from.quat, to.quat, e);
+    surface.setPose(p, q, Math.exp(Math.log(from.scale) + (Math.log(to.scale) - Math.log(from.scale)) * e));
+    fn?.(e);
+  });
+}
+const lerpLog = (a, b, k) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * k);
+
+function enterSurface(lat, lon, E) { return queueTravel(() => (app.surface ? null : _flyTo(lat, lon, E, 1.6))); }
 function leaveSurface() { return queueTravel(() => (app.surface && !app.story?.fly ? _leaveSurface() : null)); }
 async function _leaveSurface() {
   app.flying = true;
-  await swap(false);
+  // the globe comes back underneath as the ground fades away
+  globe.setVisible(true);
+  stage.freeze = false;
+  stage.setZoom(0, globe);
+  stage.viewOrbit.pitch = 0.12;
+  surface.close();
+  app.surface = false; document.body.dataset.surface = '';
+  hud.setDetail(''); detailKey = null; hud.setZoom(0, true);
+  await tween(0.6, () => {});
   app.flying = false;
 }
-/** Fly from wherever we are down to a place, ending with the view `E` metres half-wide. */
+/** Fly from wherever we are down to a place, ending with the view `E` metres per ground unit. */
 function flyTo(lat, lon, E, still) { return queueTravel(() => (still() ? _flyTo(lat, lon, E) : null)); }
-async function _flyTo(lat, lon, E) {
+async function _flyTo(lat, lon, E, dur = 3.4) {
   app.flying = true;
   surface.prepare(lat, lon, E); // start fetching every image level for the descent now
   if (app.surface) {
+    // already down: climb, slide to the new place, descend again
     const from = surface.E;
-    await tween(0.9, (k) => { surface.E = Math.exp(Math.log(from) + (Math.log(E_MAX) - Math.log(from)) * easeInOut(k)); });
+    await tween(0.9, (k) => { surface.E = lerpLog(from, E_MAX * 0.7, easeInOut(k)); });
     surface.lat = lat; surface.lon = lon;
+    const up = surface.E;
+    await tween(dur * 0.8, (k) => { surface.E = lerpLog(up, E, easeInOut(k)); });
   } else {
     if (!(stage.worldLocked && globe.radius > 0.75)) globe.focus(dirFromLatLon(lat, lon), stage.viewCamera, 0.02);
     if (stage.canZoom) { const z0 = stage.zoom; await tween(1.5, (k) => stage.setZoom(z0 + (0.93 - z0) * k * k, globe)); }
-    else await tween(0.5, () => {});
-    await swap(true, lat, lon, E_MAX);
+    else await tween(1.15, () => {}); // let the globe finish turning to face the viewer
+    const from = await handOver(lat, lon);
     surface.prepare(lat, lon, E);
+    await settle(from, restPose(), dur, (e) => { surface.E = lerpLog(E_MAX, E, e); });
   }
-  await tween(3.2, (k) => { surface.E = Math.exp(Math.log(E_MAX) + (Math.log(E) - Math.log(E_MAX)) * easeInOut(k)); });
   surface.unlock();
   app.flying = false;
 }
 function panSurface(dx, dy) {
   if (app.flying) return;
-  const cam = stage.viewCamera;
-  const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0); right.y = 0; right.normalize();
-  const fwd = cam.getWorldDirection(new THREE.Vector3()); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
-  const mpp = (2.3 * surface.E) / Math.min(innerWidth, innerHeight); // metres per pixel, roughly
+  const cam = stage.viewCamera; const root = surface.root;
+  const east = new THREE.Vector3().setFromMatrixColumn(root.matrixWorld, 0).normalize();
+  const normal = new THREE.Vector3().setFromMatrixColumn(root.matrixWorld, 1).normalize();
+  const south = new THREE.Vector3().setFromMatrixColumn(root.matrixWorld, 2).normalize();
+  const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+  const down = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).negate();
+  down.addScaledVector(normal, -down.dot(normal)); // "down the screen", laid onto the ground
+  if (down.lengthSq() < 1e-6) return;
+  down.normalize();
+  const dist = cam.getWorldPosition(new THREE.Vector3()).distanceTo(root.position);
+  const worldPerPx = (2 * dist * Math.tan(((cam.fov ?? 50) * Math.PI) / 360)) / innerHeight;
+  const mpp = (worldPerPx / root.scale.x) * surface.E; // metres of ground per pixel of drag
   // the ground follows the finger, so the view centre moves the other way
-  const wx = -(right.x * dx - fwd.x * dy) * mpp, wz = -(right.z * dx - fwd.z * dy) * mpp;
-  surface.panBy(wx, -wz);
+  const e = (right.dot(east) * dx + down.dot(east) * dy) * mpp;
+  const sth = (right.dot(south) * dx + down.dot(south) * dy) * mpp;
+  surface.panBy(-e, sth);
 }
 const fmtDist = (m) => (m >= 10000 ? `${Math.round(m / 1000)} km` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
 function updateSurface(dt) {
@@ -475,7 +532,7 @@ function closePanel(silent) {
         if (app.story?.fly) { if (item) surface.removeItem(item); return; } // another story is already next: fly straight on
         app.flying = true;
         const from = surface.E;
-        await tween(0.9, (k) => { surface.E = Math.exp(Math.log(from) + (Math.log(E_MAX) - Math.log(from)) * easeInOut(k)); });
+        await tween(0.9, (k) => { surface.E = lerpLog(from, E_MAX, easeInOut(k)); });
         await _leaveSurface();
         if (item) surface.removeItem(item);
         setDiameter(HOME_DIAMETER, true);

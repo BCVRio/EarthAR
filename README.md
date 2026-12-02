@@ -132,13 +132,18 @@ a story metric, edit `storyMetrics()` in `src/data/live.js`.
 
 ## Surface view
 
-Below a certain height the globe hands over to a local terrain table
-(`src/scene/place.js`): a disc of real aerial imagery for one place, from about 500 km
-across down to about 100 m. Images are requested as four nested boxes, each 8x wider
-than the last, so a descent can run continuously through the scales; if the provider
-has nothing that fine for a place, the same ground is requested at lower resolution.
-Drag pans, pinch / scroll / the zoom buttons change height, and a tap reads live
-conditions at that spot. In tracked AR the table takes the globe's place in the room.
+Below a certain height the globe hands over to a local ground view
+(`src/scene/place.js`): real aerial imagery of one place, from about 1,000 km across
+down to about 100 m. The hand-over is continuous: the ground fades in over the globe
+exactly where the viewer is looking, at the same scale, then tilts and descends. There
+is no cut and no frame around it. In the camera-framed views the ground runs off into
+haze at a horizon; in tracked AR it settles as a soft-edged map at table height in
+front of the viewer.
+
+Images are requested as four nested boxes, each 8x wider than the last, so a descent
+runs continuously through the scales; if the provider has nothing that fine for a
+place, the same ground is requested at lower resolution. Drag pans, pinch / scroll /
+the zoom buttons change height, and a tap reads live conditions at that spot.
 
 Each story has a `fly` destination in `src/content/stories.js` (for example the
 deforestation story lands on cleared farmland in Rondônia, the plastic story on Kamilo
@@ -155,15 +160,16 @@ Five of the six story dioramas (all but ozone, which is a data layer rather than
 model) have been regenerated at higher fidelity. For each one a concept image was
 made with Higgsfield (GPT Image), converted to a textured PBR mesh with Meshy 7
 (40–50k triangles), then shrunk with `tools/optimize_glb.py`, which re-encodes the
-embedded textures. They live in `public/assets/dioramas/` and are switched on per
-story by the `upgrade` field in `src/content/stories.js`; remove that field to fall
+embedded textures. They live in `public/assets/dioramas/`, are downloaded only when their story is
+opened, and are switched on per story by the `upgrade` field in `src/content/stories.js`; remove that field to fall
 back to the recovered original.
 
 The generated meshes are single static objects with no rig, so they are brought to
 life in `src/scene/fx.js`: weather particles (snow, bubbles, falling leaves, smoke and
 embers, blowing dust), floating and rocking, wind sway and a slow coral-bleaching wave
 done in the material, and separately generated animal models (three reef fish, a
-vulture, a gull, a macaw in `public/assets/actors/`) that swim and soar on procedural
+vulture, a gull, a macaw in `public/assets/actors/`, which also holds the space
+station model) that swim and soar on procedural
 paths. Their thick base slabs are sunk below the ground (`sink` in the story config).
 The recovered original scene (`earth.glb`) is now only loaded for the ozone story.
 
