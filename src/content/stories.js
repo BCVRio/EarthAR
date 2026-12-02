@@ -1,5 +1,5 @@
 // Story content recovered from the original EarthXR build (text transcribed from
-// the baked reading-card art, voice-over and SFX extracted as-is), plus the
+// the baked reading-card art, SFX extracted as-is), plus the
 // geographic anchor and live-data configuration that are new in this remake.
 
 export const STORIES = [
@@ -12,7 +12,7 @@ export const STORIES = [
     marker: 'IcebergMarker',
     clips: { off: 'Iceberg/IcebergOff', start: 'Iceberg/StartIceberg', loop: 'Iceberg/LoopIceberg', end: 'Iceberg/EndIceberg' },
     sfx: { start: 'exr-polar-start', loop: 'exr-polar-loop', end: 'exr-polar-loop-finish' },
-    vo: ['vo-polar-ice-recession-page1', 'vo-polar-ice-recession-page2'],
+    vo: ['vo/iceberg-1.mp3', 'vo/iceberg-2.mp3'],
     geo: { lat: 86, lon: 0, place: 'Central Arctic Ocean' },
     // higher-fidelity replacement for the recovered diorama (see README, "Upgraded dioramas")
     upgrade: { url: 'assets/dioramas/iceberg.glb', size: 0.5 },
@@ -31,8 +31,9 @@ export const STORIES = [
     marker: 'CoralMarker',
     clips: { off: 'Coral/CoralOff', start: 'Coral/CoralStart', loop: 'Coral/CoralLoop', end: 'Coral/CoralEnd' },
     sfx: { start: 'exr-barrierreef-start-finish', loop: 'exr-barrierreef-loop', end: 'exr-barrierreef-start-finish' },
-    vo: ['vo-coral-bleaching-page1', 'vo-coral-bleaching-page2'],
+    vo: ['vo/coral-1.mp3', 'vo/coral-2.mp3'],
     geo: { lat: -18.29, lon: 147.7, place: 'Great Barrier Reef' },
+    upgrade: { url: 'assets/dioramas/coral.glb', size: 0.44 },
     layer: 'sst',
     pages: [
       'The world’s oceans are far more vulnerable to the effects of climate change than terrestrial habitats. This is because the vast majority of the sun’s rays are absorbed by the seas, and as greenhouse gasses trap more of that heat each year, marine temperatures are ticking forever upwards. The ocean also captures huge amounts of carbon dioxide, which is then converted to carbonic acid, resulting in oceanic acidification.\n\nSharp changes in temperature or pH are hugely stressful for corals. When faced with such hostile alterations to their environment, corals expel the microalgae that give them their vibrant colors, leading to a phenomenon called coral bleaching.',
@@ -48,8 +49,9 @@ export const STORIES = [
     marker: 'JungleMarker',
     clips: { off: 'exr_deforestation_v003/JungleOff', start: 'exr_deforestation_v003/JungleStart', loop: 'exr_deforestation_v003/JungleLoop', end: 'exr_deforestation_v003/JungleOut' },
     sfx: { start: 'exr-deforest-start', loop: 'exr-deforest-loop', end: 'exr-deforest-finish' },
-    vo: ['vo-deforestation-page1', 'vo-deforestation-page2'],
+    vo: ['vo/jungle-1.mp3', 'vo/jungle-2.mp3'],
     geo: { lat: -3.47, lon: -62.2, place: 'Central Amazon' },
+    upgrade: { url: 'assets/dioramas/jungle.glb', size: 0.46 },
     layer: 'vegetation',
     pages: [
       'Deforestation is the deliberate clearing of forests to make way for urban settlements or agricultural land. In recent decades, the rate of deforestation in key regions such as the Amazon, the Congo and Southeast Asia has increased sharply. Much of this destruction is driven by global demand for agricultural products like beef, soya and palm oil, although illegal logging and mining are also largely to blame.',
@@ -65,8 +67,9 @@ export const STORIES = [
     marker: 'DesertMarker',
     clips: { off: 'Desert/DesertOff', start: 'Desert/DesertStart', loop: 'Desert/DesertLoop', end: 'Desert/DesertEnd' },
     sfx: { start: 'exr-desertification-finish', loop: 'exr-desertification-loop', end: 'exr-desertification-finish' },
-    vo: ['new-vo-desertifiacation-page1', 'new-vo-desertification-page2'],
+    vo: ['vo/desert-1.mp3', 'vo/desert-2.mp3'],
     geo: { lat: 15.0, lon: 8.0, place: 'Sahel, Niger' },
+    upgrade: { url: 'assets/dioramas/desert.glb', size: 0.46 },
     layer: 'aerosol',
     pages: [
       'Desertification refers to the degradation of the world’s so-called drylands, which include arid, semi-arid and other sub-humid areas. At present, around 40 percent of the Earth’s land surface is considered dryland, with 45 percent of the world’s agricultural terrain falling in these regions. As global drylands undergo desertification, the soil becomes less fertile, with potentially disastrous consequences for humans and the many other species that rely on the productivity of the land.',
@@ -82,7 +85,7 @@ export const STORIES = [
     marker: 'OzoneMarker',
     clips: { off: 'Ozone/EndOzone', start: 'Ozone/OzoneStart', loop: 'Ozone/OzoneLoop', end: 'Ozone/OzoneEnd' },
     sfx: {},
-    vo: ['vo-ozone-depletion-page1', 'vo-ozone-depletion-page2'],
+    vo: ['vo/ozone-1.mp3', 'vo/ozone-2.mp3'],
     geo: { lat: -64.24, lon: -56.63, place: 'Antarctic Peninsula' },
     layer: 'ozone',
     pages: [
@@ -99,8 +102,9 @@ export const STORIES = [
     marker: 'TrashMarker',
     clips: { off: 'Trash/TrashOff', start: 'Trash/Start', loop: 'Trash/Loop', end: 'Trash/End' },
     sfx: { start: 'exr-g-patch-start', loop: 'exr-g-patch-loop', end: 'exr-g-patch-finish' },
-    vo: ['vo-the-great-pacific-garbage-patch-page1', 'vo-the-great-pacific-garbage-patch-page2'],
+    vo: ['vo/trash-1.mp3', 'vo/trash-2.mp3'],
     geo: { lat: 32.0, lon: -142.0, place: 'North Pacific Gyre' },
+    upgrade: { url: 'assets/dioramas/trash.glb', size: 0.5 },
     layer: 'sst',
     pages: [
       'A monument to the global scourge of plastic pollution, the Great Pacific Garbage Patch is an enormous mass of floating trash located between California and Hawaii. Consisting of more than 88,000 tons of discarded fishing nets, plastic bottles and other non-biodegradable items, the patch formed thanks to a current called the North Pacific Subtropical Gyre, which funnels discarded waste into the ever-growing pile. While larger plastic items can trap and suffocate marine wildlife, the majority of the patch is made of microplastics which can enter animals’ blood or respiratory passages.',
@@ -114,7 +118,8 @@ export const STORIES = [
 ];
 
 export const UI_SFX = {
-  welcome: 'welcome-to-earthxr-ogg',
+  sting: 'sting.mp3',
+  welcome: 'vo/welcome.mp3',
   begin: 'begin-button',
   select: 'pin-story-select',
   exit: 'exit-story-sfx',

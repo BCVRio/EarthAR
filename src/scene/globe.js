@@ -363,7 +363,7 @@ export class Globe {
       const holder = new THREE.Group(); holder.add(model);
       const mount = new THREE.Group();
       const dir = this.markerDirs[story.id];
-      mount.position.copy(dir).multiplyScalar(cfg.radius ?? 0.995);
+      mount.position.copy(dir).multiplyScalar(cfg.radius ?? 0.972); // slightly sunk so a flat base meets the curved surface
       mount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       mount.add(holder); mount.visible = false; holder.scale.setScalar(0.0001);
       this.spin.add(mount);

@@ -116,7 +116,10 @@ build (Unity 2022 LTS, IL2CPP, Zappar Universal AR):
    glTF cannot express (object visibility, blend shapes) are stored in the scene
    `extras` and re-attached at load time.
 
-Voice-over and sound effects were already AAC and are used as-is. The story text was
+Sound effects were already AAC and are used as-is. The original voice-over is kept in
+`recovered/audio/`; the app now uses re-recorded narration (Seed Audio 1.5, a female and
+a male voice alternating by page) in `public/assets/audio/vo/`, plus a short musical
+sting (ElevenLabs Music) played on entry. The story text was
 transcribed from the baked reading-card images. The original C# (`Globe`,
 `AudioManager`, `AnimationEvents`, …) is compiled to WebAssembly and was not
 recovered; behaviour was rebuilt from the scene structure and animator states.

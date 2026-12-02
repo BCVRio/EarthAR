@@ -83,6 +83,7 @@ async function boot() {
 // ------------------------------------------------------------------ flow
 async function start(kind) {
   audio.unlock();
+  audio.play(UI_SFX.sting, 0.8);
   const mode = kind === 'viewer' ? 'viewer' : modes.best;
   try { await stage.start(mode); } catch (e) { console.warn(e); hud.toast('AR could not start here — showing the 3D view instead.'); await stage.start('viewer'); }
   spatial.setEnabled(stage.mode === 'webxr' && !stage.hasDomOverlay);
@@ -102,7 +103,7 @@ function place() {
   globe.reveal();
   globe.autoRotate = !stage.worldLocked;
   globe._sunTarget = 1;
-  audio.play(UI_SFX.welcome, 0.9);
+  setTimeout(() => { if (app.state === 'placed') audio.voice(UI_SFX.welcome); }, 1400);
   hud.setPrompt('');
   setState('placed');
 }

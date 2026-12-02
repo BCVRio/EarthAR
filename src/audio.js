@@ -1,6 +1,8 @@
 // Small audio manager for the recovered voice-over and SFX (AAC .m4a, as shipped
 // in the original build). Channels: one voice-over, one ambience loop, one-shots.
 const BASE = 'assets/audio/';
+// recovered clips are AAC (.m4a); newer ones name their own extension
+const src = (name) => `${BASE}${name}${name.includes('.') ? '' : '.m4a'}`;
 
 export class AudioManager {
   constructor() {
@@ -29,7 +31,7 @@ export class AudioManager {
 
   play(name, volume = 0.8) {
     if (!name) return;
-    const a = new Audio(`${BASE}${name}.m4a`);
+    const a = new Audio(src(name));
     a.volume = volume;
     a.muted = this.muted;
     this.shots.add(a);
@@ -40,7 +42,7 @@ export class AudioManager {
   voice(name) {
     this.vo.pause();
     if (!name) return;
-    this.vo.src = `${BASE}${name}.m4a`;
+    this.vo.src = src(name);
     this.vo.currentTime = 0;
     this.vo.play().catch(() => {});
   }
@@ -48,7 +50,7 @@ export class AudioManager {
   ambience(name) {
     this.loop.pause();
     if (!name) return;
-    this.loop.src = `${BASE}${name}.m4a`;
+    this.loop.src = src(name);
     this.loop.play().catch(() => {});
   }
 
