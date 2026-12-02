@@ -64,6 +64,42 @@ export const LAYERS = [
     range: ['clear', 'thick'],
     source: 'NASA GIBS · Terra MODIS',
   },
+  {
+    id: 'rain',
+    name: 'Rain now',
+    gibs: 'IMERG_Precipitation_Rate',
+    blurb: 'Where it is raining and snowing, from the international GPM satellite constellation.',
+    ramp: ['#1f7a1f', '#7fd13b', '#f5e94a', '#f08a1d', '#c81e1e'],
+    range: ['light', 'heavy'],
+    source: 'NASA GIBS · GPM IMERG',
+  },
+  {
+    id: 'fires',
+    name: 'Fires',
+    gibs: 'MODIS_Terra_Thermal_Anomalies_All',
+    blurb: 'Every fire and hot spot the Terra satellite detected on its latest passes.',
+    ramp: ['#ff9a3a', '#ff5a1f'],
+    range: ['each dot', 'a detection'],
+    source: 'NASA GIBS · Terra MODIS',
+  },
+  {
+    id: 'co',
+    name: 'Carbon monoxide',
+    gibs: 'AIRS_L3_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Daily_Day',
+    blurb: 'Carbon monoxide in the mid-atmosphere: the drifting plumes of fires and industry.',
+    ramp: ['#fff7c2', '#f7c04a', '#e2702a', '#8f1d14'],
+    range: ['low', 'high'],
+    source: 'NASA GIBS · Aqua AIRS',
+  },
+  {
+    id: 'chlorophyll',
+    name: 'Ocean life',
+    gibs: 'MODIS_Aqua_L2_Chlorophyll_A',
+    blurb: 'Chlorophyll in surface water: blooms of the plankton that feed the oceans and make much of our oxygen.',
+    ramp: ['#3b1c8c', '#2a7fd4', '#3ddc6a', '#f6e63a', '#c81e1e'],
+    range: ['sparse', 'blooming'],
+    source: 'NASA GIBS · Aqua MODIS',
+  },
 ];
 
 export function layerById(id) {

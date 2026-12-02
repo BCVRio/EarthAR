@@ -22,6 +22,7 @@ export class Hud {
     $('#btn-reset').onclick = () => this.a.reset();
     $('#zoom-in').onclick = () => this.a.zoom(1);
     $('#zoom-out').onclick = () => this.a.zoom(-1);
+    $('#btn-globe').onclick = () => this.a.globe();
     $('#btn-exit').onclick = () => this.a.exit();
     $('#btn-sound').onclick = (e) => {
       const b = e.currentTarget; const on = b.getAttribute('aria-pressed') !== 'true';
@@ -69,9 +70,15 @@ export class Hud {
 
   tick() { this.el.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`; }
   setState(s) { document.body.dataset.state = s; if (s !== 'explore') { $('#scale').classList.remove('open'); $('#btn-scale').setAttribute('aria-expanded', 'false'); } }
-  setZoom(z) { $('#zoom-out').disabled = z <= 0.001; $('#zoom-in').disabled = z >= 0.999; }
+  setZoom(z, enabled) { $('#zoom-out').disabled = !enabled && z <= 0.001; $('#zoom-in').disabled = z >= 0.999; $('#zoom-out').disabled = z <= 0.001 && document.body.dataset.surface !== '1'; }
+  /** Brief full-screen flash; `mid` runs at its peak, when the scene behind is hidden. */
+  flash(mid) {
+    const el = $('#flash'); el.classList.add('on');
+    setTimeout(() => { mid(); requestAnimationFrame(() => el.classList.remove('on')); }, 260);
+  }
   setDetail(t) { const el = $('#detail'); el.textContent = t; el.hidden = !t; }
   setProfileNote(html) { const el = $('#profile-note'); el.innerHTML = html; el.hidden = !html; }
+  setPlaceReady(ok) { $('#btn-place').disabled = !ok; }
   setPrompt(t) { $('#prompt-text').textContent = t || ''; }
   setBoot(p, text) { $('#boot-bar').style.width = `${Math.round(p * 100)}%`; if (text) $('#boot-text').textContent = text; }
   setModeNote(html, arLabel) { $('#mode-note').innerHTML = html; if (arLabel) $('#btn-ar').textContent = arLabel; }
@@ -98,8 +105,10 @@ export class Hud {
     this.el.legend.innerHTML = `${ramp}<p>${esc(l.blurb)}</p>`;
   }
 
-  setVitals(counts, sun) {
+  setVitals(counts, sun, vitals) {
     const parts = [];
+    if (vitals?.co2) parts.push(`<span title="Mauna Loa, ${esc(vitals.co2.date)}">CO₂ <b>${vitals.co2.ppm.toFixed(1)} ppm</b></span>`);
+    if (vitals?.temp) parts.push(`<span title="NASA GISTEMP, ${vitals.temp.year}, vs 1951–1980">global temp <b>+${vitals.temp.anomaly.toFixed(2)} °C</b></span>`);
     for (const cat of ['wildfires', 'severeStorms', 'volcanoes', 'seaLakeIce', 'earthquakes']) {
       if (!counts[cat]) continue;
       const s = eventStyle(cat);

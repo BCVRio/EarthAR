@@ -15,6 +15,9 @@ and extended from a fixed set of stories into a live planetary data tool.
   3D dioramas, animation, voice-over and sound, each now paired with live readings
   from the place it is about.
 - **Any size** – from a 25 cm desk globe to a 40 m one you walk around.
+- **Fly down to the surface** – tap a story and the view flies from the globe down to
+  the real place; or keep zooming anywhere to drop into a surface view on aerial imagery,
+  down to about 100 m across. See "Surface view".
 - **Close-up detail** – zoom (or walk) in and the current layer is re-requested from NASA
   at high resolution for just the area in view, down to under a kilometre per pixel.
 - **Any device** – one codebase, three presentation modes (see below).
@@ -102,6 +105,9 @@ All free, key-less and CORS-enabled, so the site needs no backend.
 | [Open-Meteo](https://open-meteo.com) | Weather, air quality (CAMS) and marine conditions for stories and the probe |
 | [NASA EONET](https://eonet.gsfc.nasa.gov) | Open natural events |
 | [USGS](https://earthquake.usgs.gov/earthquakes/feed/) | Earthquakes M4.5+, past 24 h |
+| [Where the ISS at?](https://wheretheiss.at/w/developer) | Live position of the International Space Station |
+| [global-warming.org](https://global-warming.org/) | Latest CO₂ (Mauna Loa) and global temperature anomaly (NASA GISTEMP) |
+| [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Aerial imagery for the surface view (see licence note above) |
 
 Readings are cached for ten minutes and mirrored to `localStorage`, so a feed that is
 briefly down falls back to its last good value (shown with its own timestamp). Open-Meteo
@@ -110,6 +116,25 @@ deployment should use their paid tier.
 
 To add a layer, append an entry to `src/data/layers.js` with a GIBS layer name. To add
 a story metric, edit `storyMetrics()` in `src/data/live.js`.
+
+## Surface view
+
+Below a certain height the globe hands over to a local terrain table
+(`src/scene/place.js`): a disc of real aerial imagery for one place, from about 500 km
+across down to about 100 m. Images are requested as four nested boxes, each 8x wider
+than the last, so a descent can run continuously through the scales; if the provider
+has nothing that fine for a place, the same ground is requested at lower resolution.
+Drag pans, pinch / scroll / the zoom buttons change height, and a tap reads live
+conditions at that spot. In tracked AR the table takes the globe's place in the room.
+
+Each story has a `fly` destination in `src/content/stories.js` (for example the
+deforestation story lands on cleared farmland in Rondônia, the plastic story on Kamilo
+Beach in Hawaiʻi). The ozone story is planet-scale and stays on the globe.
+
+**Imagery licence:** the surface view uses Esri World Imagery through its public export
+endpoint. It is keyless, but must be credited on screen (the app shows "Imagery © Esri,
+Maxar, Earthstar Geographics") and commercial deployments need an ArcGIS account under
+Esri's terms. To use another provider, change `imageUrl` in `place.js`.
 
 ## Upgraded dioramas
 
@@ -121,9 +146,13 @@ embedded textures. They live in `public/assets/dioramas/` and are switched on pe
 story by the `upgrade` field in `src/content/stories.js`; remove that field to fall
 back to the recovered original.
 
-Trade-off: the generated meshes are single static objects, so the original rigged
-motion (swimming fish, the vulture, the bear) is replaced by a simple rise-in and
-idle float. The originals and their animation remain in `earth.glb`.
+The generated meshes are single static objects with no rig, so they are brought to
+life in `src/scene/fx.js`: weather particles (snow, bubbles, falling leaves, smoke and
+embers, blowing dust), floating and rocking, wind sway and a slow coral-bleaching wave
+done in the material, and separately generated animal models (three reef fish, a
+vulture, a gull, a macaw in `public/assets/actors/`) that swim and soar on procedural
+paths. Their thick base slabs are sunk below the ground (`sink` in the story config).
+The recovered original scene (`earth.glb`) is now only loaded for the ozone story.
 
 ## Project layout
 
@@ -132,6 +161,8 @@ src/
   main.js              app flow: intro → place → begin → explore ⇄ story / probe
   ar/stage.js          renderer, the three modes, placement, XR controllers
   scene/globe.js       Earth shader, atmosphere, beacons, event points, story animation
+  scene/place.js       surface view: nested aerial imagery, panning, items standing on the ground
+  scene/fx.js          diorama effects and animated animals
   scene/earthModel.js  loads the recovered scene and rebuilds its Unity animation clips
   data/live.js         live readings, events, sub-solar point
   data/layers.js       satellite layer catalogue

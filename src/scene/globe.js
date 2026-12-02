@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STORIES } from '../content/stories.js';
 import { eventStyle, subsolar } from '../data/live.js';
 import { PROFILE } from '../profile.js';
+import { attachFx } from './fx.js';
 
 const DEG = Math.PI / 180;
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -146,12 +147,13 @@ export class Globe {
 
     this._buildEarth(textures);
     this.markerDirs = Object.fromEntries(STORIES.map((s) => [s.id, new THREE.Vector3(...s.dir).normalize()]));
-    if (model) this._mountModel(); else this._mountStoriesOnly();
+    this._mountStoriesOnly();
+    if (model) this.attachOriginal(model);
     this._buildBeacons();
     this._buildEvents();
     this._buildProbe();
+    this._buildIss();
     this.updateSun();
-    model?.mixer.addEventListener('finished', (e) => this._onClipFinished(e));
   }
 
   // ---------------------------------------------------------------- build
@@ -198,7 +200,14 @@ export class Globe {
     this.anchor.add(this.rings); // rings do not follow user spin
   }
 
-  _mountModel() {
+  /**
+   * Attach the recovered original scene. It is only needed for the ozone story (an
+   * animated shell around the pole), so it is loaded on demand rather than at start.
+   */
+  attachOriginal(model) {
+    if (this.model) return;
+    this.model = model;
+    model.mixer.addEventListener('finished', (e) => this._onClipFinished(e));
     const { root } = this.model;
     // Measure the original low-poly Earth, then hide it: the stage is re-centred
     // and scaled so that its surface matches the unit sphere.
@@ -231,8 +240,8 @@ export class Globe {
         a.setLoop(k === 'loop' ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
         actions[k] = a;
       }
-      const st = { story: s, node, actions, state: 'off', current: null };
-      this.stories.set(s.id, st);
+      const st = this.stories.get(s.id);
+      Object.assign(st, { node, actions });
       this._setAction(st, 'off');
       if (node) node.visible = false;
     }
@@ -303,6 +312,29 @@ export class Globe {
     this.probePin = g; this.spin.add(g);
   }
 
+  _buildIss() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.03), mat);
+    const panels = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.002, 0.022), new THREE.MeshBasicMaterial({ color: '#59e6ff' }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#bff3ff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.scale.setScalar(0.09);
+    const label = labelSprite('ISS', '#ffffff'); label.position.y = 0.075; label.scale.multiplyScalar(0.55);
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.userData.pick = { type: 'iss' };
+    g.add(body, panels, glow, label, hit); g.visible = false;
+    this.iss = g; this.issHit = hit; this.spin.add(g);
+    this._issFrom = new THREE.Vector3(); this._issTo = new THREE.Vector3(); this._issT = 1;
+  }
+  /** Move the station marker toward a new fix; it glides there over the polling interval. */
+  setIss(fix, seconds = 5) {
+    if (!fix) { this.iss.visible = false; return; }
+    const r = 1 + fix.altitude / 6371;
+    const to = dirFromLatLon(fix.lat, fix.lon).multiplyScalar(r);
+    if (!this.iss.visible) { this.iss.position.copy(to); this._issTo.copy(to); this._issFrom.copy(to); this.iss.visible = true; }
+    else { this._issFrom.copy(this.iss.position); this._issTo.copy(to); this._issT = 0; this._issDur = seconds; }
+  }
+
   // ---------------------------------------------------------------- state
   setRadius(m) {
     this.radius = m;
@@ -371,48 +403,30 @@ export class Globe {
     this.probePin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   }
 
-  // ---------------------------------------------------------------- upgraded dioramas
+  // ---------------------------------------------------------------- dioramas
   /**
-   * Stories can swap their recovered diorama for a higher-fidelity model
-   * (`story.upgrade` in content/stories.js). The model is normalised to sit on the
-   * globe surface at the story's location and is animated procedurally, since
-   * generated meshes carry none of the original rigging.
+   * Load a story's diorama as a free-standing object for the surface view:
+   * normalised to a footprint of 1 unit with the ground at y = 0, its base slab sunk
+   * out of sight, and its effects attached. Resolves to { holder, fx } (cached).
    */
-  async loadUpgrade(story) {
+  loadDiorama(story) {
     const cfg = story.upgrade; const st = this.stories.get(story.id);
-    if (!cfg || !st || st.upgrade) return;
-    st.upgrade = { loading: true };
-    try {
-      const gltf = await new GLTFLoader().loadAsync(PROFILE.lite && cfg.lite ? cfg.lite : cfg.url);
+    if (!cfg || !st) return Promise.resolve(null);
+    st.diorama ??= new GLTFLoader().loadAsync(PROFILE.lite && cfg.lite ? cfg.lite : cfg.url).then((gltf) => {
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
-      const k = (cfg.size ?? 0.42) / Math.max(size.x, size.z);
-      model.position.set(-c.x * k, -box.min.y * k + (cfg.lift ?? 0), -c.z * k);
+      const k = 1 / Math.max(size.x, size.z);
       model.scale.setScalar(k);
       model.rotation.y = cfg.yaw ?? 0;
+      model.position.set(-c.x * k, -box.min.y * k - (cfg.sink ?? 0), -c.z * k);
+      model.userData.baseY = model.position.y;
       const holder = new THREE.Group(); holder.add(model);
-      const mount = new THREE.Group();
-      const dir = this.markerDirs[story.id];
-      mount.position.copy(dir).multiplyScalar(cfg.radius ?? 0.972); // slightly sunk so a flat base meets the curved surface
-      mount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      mount.add(holder); mount.visible = false; holder.scale.setScalar(0.0001);
-      this.spin.add(mount);
-      st.upgrade = { mount, holder, t: 0, target: 0 };
-      if (this.activeStory === story.id && st.state !== 'off') { this._setAction(st, 'off'); if (st.node) st.node.visible = false; st.upgrade.target = 1; mount.visible = true; }
-    } catch (e) { console.warn('upgrade model failed, keeping the original diorama', story.id, e); st.upgrade = null; }
+      return { holder, fx: attachFx(story.id, holder, model) };
+    }).catch((e) => { console.warn('diorama failed to load', story.id, e); st.diorama = null; return null; });
+    return st.diorama;
   }
-  _updateUpgrades(dt) {
-    for (const st of this.stories.values()) {
-      const u = st.upgrade; if (!u?.mount) continue;
-      if (u.t === u.target && !u.target) continue;
-      u.t += Math.sign(u.target - u.t) * Math.min(Math.abs(u.target - u.t), dt / (u.target ? 0.9 : 0.45));
-      const x = u.t; const back = 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2); // ease-out-back
-      u.holder.scale.setScalar(Math.max(0.0001, u.target ? back : x * x));
-      u.holder.position.y = Math.sin(this.time * 1.1) * 0.004 * x;
-      if (u.t === 0) u.mount.visible = false;
-    }
-  }
+  setVisible(v) { this.spin.visible = v; this.rings.visible = v && PROFILE.rings; }
 
   // ---------------------------------------------------------------- stories
   _setAction(st, key) {
@@ -432,14 +446,13 @@ export class Globe {
     if (this.activeStory && this.activeStory !== id) this.exitStory();
     const st = this.stories.get(id); if (!st) return;
     this.activeStory = id;
-    if (st.upgrade?.mount) { st.upgrade.mount.visible = true; st.upgrade.target = 1; }
-    else { if (st.node) st.node.visible = true; this._setAction(st, 'start'); }
+    if (st.node) st.node.visible = true;
+    this._setAction(st, 'start');
     this.autoRotate = false;
   }
   exitStory() {
     const st = this.stories.get(this.activeStory); if (!st) return;
     this.activeStory = null;
-    if (st.upgrade?.mount) st.upgrade.target = 0;
     if (st.state !== 'off') this._setAction(st, 'end');
   }
 
@@ -488,6 +501,7 @@ export class Globe {
   pick(raycaster, { beacons = true, earth = true } = {}) {
     const targets = [];
     if (beacons && this.beaconsShown > 0.5) targets.push(...this.pickables);
+    if (beacons && this.iss.visible) targets.push(this.issHit);
     if (earth) targets.push(this.earth);
     const hits = raycaster.intersectObjects(targets, false);
     if (!hits.length) return null;
@@ -521,7 +535,6 @@ export class Globe {
     }
 
     this.model?.mixer.update(dt);
-    this._updateUpgrades(dt);
 
     // Markers are sized for the whole-globe view. As the viewer zooms or walks in,
     // shrink them in proportion to altitude so they stay the same size on screen
@@ -551,6 +564,11 @@ export class Globe {
     if (this.probePin.visible) {
       const t = (this.time * 0.8) % 1; const p = this.probePin.userData.pulse;
       p.scale.setScalar(0.035 + t * 0.11); p.material.opacity = 0.8 * (1 - t);
+    }
+    if (this.iss.visible) {
+      if (this._issT < 1) { this._issT = Math.min(1, this._issT + dt / this._issDur); this.iss.position.lerpVectors(this._issFrom, this._issTo, this._issT).setLength(this._issTo.length()); }
+      this.iss.lookAt(this.spin.localToWorld(new THREE.Vector3())); // keep it level with the surface below
+      this.iss.scale.setScalar(Math.max(ms, 0.25));
     }
     for (const ring of this.rings.children) ring.userData.pivot.rotation.z += dt * 0.25;
     this.rings.rotation.y += dt * 0.03;

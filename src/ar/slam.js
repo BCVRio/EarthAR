@@ -31,7 +31,7 @@ export function preloadSlam() {
 export async function startSlam({ feedCanvas, camera, onFrame, allowDesktop = false }) {
   const XR8 = await preloadSlam();
   const size = () => {
-    const dpr = Math.min(devicePixelRatio, 2);
+    const dpr = Math.min(devicePixelRatio, 1.5); // the tracker shares the GPU: do not spend it on a sharper camera image
     feedCanvas.width = Math.round(innerWidth * dpr); feedCanvas.height = Math.round(innerHeight * dpr);
   };
   size(); addEventListener('resize', size);
@@ -50,7 +50,7 @@ export async function startSlam({ feedCanvas, camera, onFrame, allowDesktop = fa
 
     // 'responsive' scale starts tracking instantly; units are approximately metres when
     // the phone starts at about the camera's initial height above the floor.
-    XR8.XrController.configure({ disableWorldTracking: false, scale: 'responsive' });
+    XR8.XrController.configure({ disableWorldTracking: false, scale: 'responsive', enableLighting: false, enableWorldPoints: false });
     XR8.addCameraPipelineModules([
       XR8.GlTextureRenderer.pipelineModule(),
       XR8.XrController.pipelineModule(),
@@ -67,6 +67,7 @@ export async function startSlam({ feedCanvas, camera, onFrame, allowDesktop = fa
           if (r.rotation) camera.quaternion.set(r.rotation.x, r.rotation.y, r.rotation.z, r.rotation.w);
           if (r.position) camera.position.set(r.position.x, r.position.y, r.position.z);
           if (r.trackingStatus) api.tracking = r.trackingStatus;
+          if (r.trackingReason !== undefined) api.reason = r.trackingReason;
         },
         onRender: () => onFrame(),
         onCameraStatusChange: ({ status }) => { if (status === 'failed') fail(new Error('camera or motion permission was not granted')); },

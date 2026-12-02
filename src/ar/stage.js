@@ -117,6 +117,9 @@ export class Stage {
     this.camera.position.set(0, 1.5, 0); this.camera.quaternion.identity();
     this.feedCanvas.hidden = false;
     this.renderer.setAnimationLoop(null); // the engine's frame callback drives rendering from here on
+    // Tracking quality depends on frame rate, so give the tracker headroom on phones.
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.setSize(innerWidth, innerHeight, false);
     try {
       this.slam = await startSlam({ feedCanvas: this.feedCanvas, camera: this.camera, onFrame: () => this._frame(null), allowDesktop: new URLSearchParams(location.search).has('slam') });
     } catch (e) {
@@ -276,6 +279,8 @@ export class Stage {
   /** True when the device tracks its own position, so content can stay fixed in the room. */
   get tracked() { return this.mode === 'webxr' || this.mode === 'slam'; }
   get worldLocked() { return this.tracked; }
+  /** False while the phone tracker is still building its first map of the room. */
+  get trackingReady() { return this.mode !== 'slam' || this.slam?.tracking === 'NORMAL'; }
 
   /** Fraction of the default viewing altitude that remains at the current zoom. */
   get zoomFactor() { return Math.pow(0.035, this.zoom); }

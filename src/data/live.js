@@ -207,3 +207,27 @@ export function subsolar(date = new Date()) {
   lon = ((lon + 540) % 360) - 180;
   return { lat: decl, lon };
 }
+
+/** Where the International Space Station is right now. */
+export async function iss() {
+  const j = await getJSON('https://api.wheretheiss.at/v1/satellites/25544', 4000, 8000);
+  return { lat: j.latitude, lon: j.longitude, altitude: j.altitude, velocity: j.velocity, daylight: j.visibility === 'daylight', time: new Date(j.timestamp * 1000).toISOString() };
+}
+
+/** Headline climate numbers: latest CO2 at Mauna Loa and the latest global temperature anomaly. */
+export async function vitals() {
+  const out = {};
+  const [co2, temp] = await Promise.allSettled([
+    getJSON('https://global-warming.org/api/co2-api', 6 * 3600e3, 25000),
+    getJSON('https://global-warming.org/api/temperature-api', 24 * 3600e3, 25000),
+  ]);
+  if (co2.status === 'fulfilled') {
+    const d = co2.value.co2?.at(-1);
+    if (d) out.co2 = { ppm: Number(d.trend), date: `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}` };
+  }
+  if (temp.status === 'fulfilled') {
+    const d = temp.value.result?.at(-1);
+    if (d) out.temp = { anomaly: Number(d.land), year: Math.floor(Number(d.time)) };
+  }
+  return out;
+}
