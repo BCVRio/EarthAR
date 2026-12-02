@@ -30,7 +30,7 @@ npm run build             # static site in dist/
 `NO_SSL=1 npm run dev` serves plain http for desktop-only work.
 
 Deployment is a static upload of `dist/`. `.github/workflows/deploy.yml` publishes to
-GitHub Pages; `public/CNAME` sets the custom domain (`earthar.bcvr.io`).
+GitHub Pages; `public/CNAME` sets the custom domain (`earthxrlive.bcvr.io`).
 AR requires HTTPS.
 
 ## Presentation modes
