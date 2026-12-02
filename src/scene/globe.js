@@ -146,7 +146,8 @@ export class Globe {
     this.spinVel = new THREE.Vector2();
 
     this._buildEarth(textures);
-    this.markerDirs = Object.fromEntries(STORIES.map((s) => [s.id, new THREE.Vector3(...s.dir).normalize()]));
+    // a story sits at the real place it flies to; planet-scale ones (ozone) carry a fixed direction
+    this.markerDirs = Object.fromEntries(STORIES.map((s) => [s.id, s.fly ? dirFromLatLon(s.fly.lat, s.fly.lon) : new THREE.Vector3(...s.dir).normalize()]));
     this._mountStoriesOnly();
     if (model) this.attachOriginal(model);
     this._buildBeacons();
@@ -230,6 +231,7 @@ export class Globe {
     this.spin.add(this.stage);
 
     for (const s of STORIES) {
+      if (!s.landmark) continue; // newer stories have no counterpart in the recovered scene
       const node = root.getObjectByName(s.landmark);
       const actions = {};
       for (const [k, name] of Object.entries(s.clips)) {

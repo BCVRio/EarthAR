@@ -40,7 +40,7 @@ const r = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n) ? null
 export async function weather(lat, lon) {
   const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q({
     latitude: lat, longitude: lon,
-    current: 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_direction_10m,soil_moisture_0_to_1cm,is_day',
+    current: 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_direction_10m,soil_moisture_0_to_1cm,is_day,shortwave_radiation,cloud_cover',
     daily: 'precipitation_sum,uv_index_max,temperature_2m_max', past_days: 30, forecast_days: 1, timezone: 'UTC',
   })}`);
   const rain = j.daily?.precipitation_sum ?? [];
@@ -191,6 +191,41 @@ export async function storyMetrics(story, eventList = []) {
       tiles.push(tile('Sea surface', r(m.sea_surface_temperature), '°C', 'at the patch'));
     }
     footnote = 'No live sensor network tracks the plastic itself — these are the currents that gather it, right now.';
+  }
+  if (story.id === 'wildfire') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', place));
+      tiles.push(tile('Humidity', r(w.relative_humidity_2m, 0), '%', w.relative_humidity_2m < 25 ? 'very dry air: fire spreads easily' : 'moisture in the air slows fire', w.relative_humidity_2m < 25 ? 'warn' : undefined));
+      tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`, w.wind_speed_10m > 40 ? 'warn' : undefined));
+    }
+    const fires = eventList.filter((e) => e.cat === 'wildfires');
+    tiles.push(tile('Wildfires burning', eventList.eonetOk ? String(fires.length) : null, '', eventList.eonetOk ? 'tracked worldwide · NASA EONET' : 'NASA event feed is offline', fires.length ? 'warn' : undefined));
+    footnote = 'Heat, dry air and wind are what turn a spark into a firestorm. These are the conditions in Paradise right now.';
+  } else if (story.id === 'sealevel') {
+    const [m, w] = await Promise.all([grab(marine, lat, lon), grab(weather, lat, lon)]);
+    if (m) {
+      tiles.push(tile('Sea surface', r(m.sea_surface_temperature), '°C', 'warm water takes up more room'));
+      tiles.push(tile('Wave height', r(m.wave_height), 'm', `around ${place}`));
+    }
+    if (w) tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', `rain, last 7 days: ${r(w.rain7, 0)} mm`));
+    footnote = 'Sea level itself changes too slowly to watch live; these are today’s conditions on the water around Malé.';
+  } else if (story.id === 'air') {
+    const a = await grab(air, lat, lon);
+    if (a) {
+      tiles.push(tile('Air quality', r(a.us_aqi, 0), 'US AQI', aqiWord(a.us_aqi), a.us_aqi > 100 ? 'warn' : undefined));
+      tiles.push(tile('Fine particles', r(a.pm2_5, 0), 'µg/m³', `PM2.5 · WHO daily guideline is 15`, a.pm2_5 > 15 ? 'warn' : undefined));
+      tiles.push(tile('Nitrogen dioxide', r(a.nitrogen_dioxide, 0), 'µg/m³', 'mostly from traffic and power plants', a.nitrogen_dioxide > 25 ? 'warn' : undefined));
+    }
+    footnote = 'Modelled air quality over central Delhi right now (Copernicus CAMS).';
+  } else if (story.id === 'energy') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Sunlight on the panels', r(w.shortwave_radiation, 0), 'W/m²', w.is_day ? 'solar energy arriving right now' : 'night at the solar park'));
+      tiles.push(tile('Cloud cover', r(w.cloud_cover, 0), '%', `air temperature ${r(w.temperature_2m)} °C`));
+    }
+    try { const v = await vitals(); if (v.co2) tiles.push(tile('CO₂ in the air', v.co2.ppm.toFixed(1), 'ppm', `Mauna Loa, ${v.co2.date}`)); } catch { /* optional */ }
+    footnote = 'Full midday sun delivers about 1,000 W to every square metre of panel.';
   }
   return { tiles, time, source: 'Open-Meteo (ECMWF / CAMS models)', footnote, failed: tiles.every((t) => t.value === '—') };
 }

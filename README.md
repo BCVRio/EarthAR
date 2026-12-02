@@ -10,10 +10,10 @@ and extended from a fixed set of stories into a live planetary data tool.
   earthquakes) plotted as they are reported.
 - **Tap anywhere to probe** – live temperature, wind, rain, air quality, UV and sea
   conditions for any point on Earth.
-- **The six original stories** – polar ice, coral bleaching, deforestation,
-  desertification, ozone and the Great Pacific Garbage Patch, with the recovered
-  3D dioramas, animation, voice-over and sound, each now paired with live readings
-  from the place it is about.
+- **Ten stories** – the six originals (polar ice, coral bleaching, deforestation,
+  desertification, ozone, the Great Pacific Garbage Patch) and four new ones
+  (wildfires, sea level rise, air pollution, clean energy), each with narration, an
+  animated diorama at a real place, and live readings from that place.
 - **Any size** – from a 25 cm desk globe to a 40 m one you walk around.
 - **Fly down to the surface** – tap a story and the view flies from the globe down to
   the real place; or keep zooming anywhere to drop into a surface view on aerial imagery,
@@ -62,6 +62,19 @@ Spatial and link the licence (the intro screen does this on devices that use it)
 the licence and the [attribution guidelines](https://8thwall.org/docs/open-source) before
 any commercial deployment. This is the non-open-source binary; the MIT-licensed 8th Wall
 framework does not include world tracking.
+
+#### Tuning tracking
+
+The phone tracker accumulates small errors as you walk, which shows as slow drift.
+Two variants can be tried from the address bar while this is tuned:
+
+- `?sync=1` draws the camera image and the 3D scene into one canvas so they cannot be
+  shown a frame apart.
+- `?scale=absolute` lets the tracker solve true metric scale (it needs a few seconds
+  of movement first).
+
+They can be combined (`?sync=1&scale=absolute`). Neither is the default until it has
+been compared on a phone.
 
 **Not yet verified on hardware:** everything here was developed and tested in a
 desktop browser (headless Chromium). The WebXR, 8th Wall and camera paths, and the headset
@@ -153,6 +166,16 @@ done in the material, and separately generated animal models (three reef fish, a
 vulture, a gull, a macaw in `public/assets/actors/`) that swim and soar on procedural
 paths. Their thick base slabs are sunk below the ground (`sink` in the story config).
 The recovered original scene (`earth.glb`) is now only loaded for the ozone story.
+
+## Writing a new story
+
+Add an entry to `STORIES` in `src/content/stories.js`: title, colour, two pages of text,
+two narration files, a `fly` destination (latitude, longitude, how many metres wide the
+diorama stands, place name) and an `upgrade` diorama model. Its beacon appears at the
+`fly` location automatically. Give it live tiles in `storyMetrics()` (`src/data/live.js`)
+and effects in `attachFx()` (`src/scene/fx.js`). The four newest stories were written
+for this remake and are marked for editorial review; their facts should be checked
+before launch.
 
 ## Project layout
 

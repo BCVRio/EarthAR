@@ -17,6 +17,7 @@ const stage = new Stage(document.querySelector('#gl'), document.querySelector('#
 const audio = new AudioManager();
 const app = { state: 'boot', layer: 'sun', story: null, page: 0, events: [], view: null, metricsToken: 0, layerToken: 0 };
 let globe, modes, spatial, surface;
+const HOME_DIAMETER = 0.8; // metres: the comfortable size the globe starts at and returns to after a story
 const tweens = [];
 /** Run fn(k) with k eased 0→1 over `dur` seconds; resolves when done. */
 const tween = (dur, fn) => new Promise((done) => tweens.push({ t: 0, dur, fn, done }));
@@ -73,7 +74,7 @@ async function boot() {
     }
     globe.update(dt, stage.viewCamera); spatial.update(dt); updateDetail(dt); updateSurface(dt);
   });
-  setDiameter(0.5, true);
+  setDiameter(HOME_DIAMETER, true);
 
   if (modes.webxr) hud.setModeNote('World-tracked AR is available on this device. Works with phones, headsets and glasses that support WebXR.', 'Enter AR');
   else if (modes.slam) hud.setModeNote('World-tracked AR: place the globe, then walk around it. Tracking on this device is powered by the <a href="https://8thwall.org" target="_blank" rel="noopener">8th Wall</a> engine, © Niantic Spatial, Inc., used under its <a href="external/xr/LICENSE" target="_blank" rel="noopener">XR Engine License</a>.', 'Enter AR');
@@ -219,7 +220,7 @@ function zoomBy(f) {
 function sizeSurface() {
   // the terrain table takes the globe's place; keep it a usable size however big the globe is
   // (in the untracked views the camera frames it, so it can simply fill the screen)
-  surface.root.scale.setScalar(stage.tracked ? Math.min(1.25, 1.6 / globe.radius) : 2.3);
+  surface.root.scale.setScalar(stage.tracked ? Math.min(1.25, 0.9 / globe.radius) : 2.3); // at most ~1.8 m across in the room
   surface.root.position.y = stage.tracked ? -0.3 : -0.62;
 }
 /** Swap between globe and surface behind a short flash, like breaking through cloud. */
@@ -477,7 +478,10 @@ function closePanel(silent) {
         await tween(0.9, (k) => { surface.E = Math.exp(Math.log(from) + (Math.log(E_MAX) - Math.log(from)) * easeInOut(k)); });
         await _leaveSurface();
         if (item) surface.removeItem(item);
+        setDiameter(HOME_DIAMETER, true);
       });
+    } else {
+      setDiameter(HOME_DIAMETER, true);
     }
     if (app.prevLayer && app.prevLayer !== app.layer) setLayer(app.prevLayer);
   }

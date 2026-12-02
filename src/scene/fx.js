@@ -58,6 +58,22 @@ function particles({ count, mode, color, size, speed, top, area, sway = 0.01, op
   return pts;
 }
 
+/** A wind turbine with a spinning rotor, built from simple shapes (height in diorama units). */
+function turbine(h = 0.55) {
+  const g = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: '#f4f6f8', roughness: 0.5 });
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.012, h * 0.03, h, 10).translate(0, h / 2, 0), white);
+  const nacelle = new THREE.Mesh(new THREE.BoxGeometry(h * 0.05, h * 0.05, h * 0.13).translate(0, h, h * 0.02), white);
+  const rotor = new THREE.Group(); rotor.position.set(0, h, h * 0.095);
+  for (let i = 0; i < 3; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(h * 0.035, h * 0.42, h * 0.008).translate(0, h * 0.21, 0), white);
+    blade.rotation.z = (i * Math.PI * 2) / 3; rotor.add(blade);
+  }
+  rotor.add(new THREE.Mesh(new THREE.SphereGeometry(h * 0.03, 10, 8), white));
+  g.add(tower, nacelle, rotor); g.userData.rotor = rotor;
+  return g;
+}
+
 function bird(color, span = 0.09) {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
@@ -136,7 +152,7 @@ function hookMaterials(model, { sway = 0, bleach = false }) {
  * @returns {{ update(dt:number, viewportHeight:number): void }}
  */
 export function attachFx(id, holder, model) {
-  const parts = []; const birds = []; const swimmers = []; let time = Math.random() * 10; let shared = null;
+  const parts = []; const birds = []; const swimmers = []; const spinners = []; let time = Math.random() * 10; let shared = null;
   const add = (p) => { holder.add(p); parts.push(p); return p; };
   let motion = () => {};
 
@@ -166,8 +182,27 @@ export function attachFx(id, holder, model) {
     motion = (t) => { model.position.y = model.userData.baseY + Math.sin(t * 1.3) * 0.01; model.rotation.z = Math.sin(t * 0.9) * 0.03; model.rotation.x = Math.cos(t * 0.7) * 0.025; };
   }
 
+  if (id === 'wildfire') {
+    add(particles({ count: 150, mode: 1, color: '#6f6a66', size: 0.07, speed: 0.06, top: 1.2, area: 0.5, sway: 0.05, opacity: 0.38 }));
+    add(particles({ count: 90, mode: 1, color: '#ff8a2a', size: 0.012, speed: 0.28, top: 0.5, area: 0.6, sway: 0.04, additive: true }));
+    add(particles({ count: 60, mode: 0, color: '#d8d4cf', size: 0.008, speed: 0.05, top: 0.8, area: 1.2, sway: 0.04, opacity: 0.6 })); // drifting ash
+  } else if (id === 'sealevel') {
+    add(particles({ count: 70, mode: 2, color: '#ffffff', size: 0.012, speed: 0.05, top: 0.015, area: 1.5, sway: 0.004, opacity: 0.75 })); // foam on the swell
+    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.13, bird('#f4f4f0', 0.06))), r: 0.42 + i * 0.1, h: 0.6 + i * 0.08, w: 0.5 - i * 0.1, ph: i * 2.4 });
+    motion = (t) => { model.position.y = model.userData.baseY + Math.sin(t * 0.8) * 0.004; };
+  } else if (id === 'air') {
+    // three chimney stacks at the back of the block, plus pale steam from the cooling tower
+    for (const [x, z] of [[-0.14, -0.27], [-0.02, -0.3], [0.1, -0.31]]) add(particles({ count: 70, mode: 1, color: '#6b5a4a', size: 0.07, speed: 0.07, top: 0.9, area: 0.12, sway: 0.04, opacity: 0.45, origin: [x, 0.7, z] }));
+    add(particles({ count: 60, mode: 1, color: '#e6e6e6', size: 0.09, speed: 0.05, top: 0.7, area: 0.2, sway: 0.04, opacity: 0.35, origin: [0.33, 0.55, -0.2] }));
+    add(particles({ count: 160, mode: 2, color: '#b79c7c', size: 0.03, speed: 0.03, top: 0.5, area: 1.5, sway: 0.02, opacity: 0.22 })); // hanging haze
+  } else if (id === 'energy') {
+    for (const [x, z, ph] of [[-0.42, -0.36, 0], [0.4, -0.42, 1.3], [0.05, -0.5, 2.2]]) { const t = add(turbine(0.6)); t.position.set(x, 0, z); t.userData.ph = ph; spinners.push(t); }
+    add(particles({ count: 40, mode: 1, color: '#fff3b0', size: 0.01, speed: 0.12, top: 0.5, area: 0.8, sway: 0.01, opacity: 0.6, additive: true })); // glints of light
+  }
+
   return {
     update(dt, viewH) {
+      for (const sp of spinners) sp.userData.rotor.rotation.z = -(time * 1.6 + sp.userData.ph);
       time += dt;
       for (const p of parts) if (p.isPoints) { p.material.uniforms.uTime.value = time; p.material.uniforms.uView.value = viewH; }
       if (shared) shared.uFxTime.value = time;

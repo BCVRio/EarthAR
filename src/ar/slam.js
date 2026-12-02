@@ -28,11 +28,11 @@ export function preloadSlam() {
  * @param {() => void} o.onFrame            called once per tracked frame, after the pose is applied
  * @returns {Promise<{ hitTest(x:number,y:number): {x,y,z}|null, tracking: string, stop(): void }>}
  */
-export async function startSlam({ feedCanvas, camera, onFrame, allowDesktop = false }) {
+export async function startSlam({ feedCanvas, camera, onFrame, allowDesktop = false, absoluteScale = false, ownsCanvas = true }) {
   const XR8 = await preloadSlam();
   const size = () => {
     const dpr = Math.min(devicePixelRatio, 1.5); // the tracker shares the GPU: do not spend it on a sharper camera image
-    feedCanvas.width = Math.round(innerWidth * dpr); feedCanvas.height = Math.round(innerHeight * dpr);
+    if (ownsCanvas) { feedCanvas.width = Math.round(innerWidth * dpr); feedCanvas.height = Math.round(innerHeight * dpr); }
   };
   size(); addEventListener('resize', size);
 
@@ -50,7 +50,7 @@ export async function startSlam({ feedCanvas, camera, onFrame, allowDesktop = fa
 
     // 'responsive' scale starts tracking instantly; units are approximately metres when
     // the phone starts at about the camera's initial height above the floor.
-    XR8.XrController.configure({ disableWorldTracking: false, scale: 'responsive', enableLighting: false, enableWorldPoints: false });
+    XR8.XrController.configure({ disableWorldTracking: false, scale: absoluteScale ? 'absolute' : 'responsive', enableLighting: false, enableWorldPoints: false });
     XR8.addCameraPipelineModules([
       XR8.GlTextureRenderer.pipelineModule(),
       XR8.XrController.pipelineModule(),

@@ -120,10 +120,17 @@ export class Stage {
     // Tracking quality depends on frame rate, so give the tracker headroom on phones.
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.setSize(innerWidth, innerHeight, false);
+    // Two experimental variants, switchable by URL while tracking is being tuned:
+    //   ?sync=1            draw the camera image and the 3D scene into one canvas, so they
+    //                      can never be shown a frame apart (which reads as swimming)
+    //   ?scale=absolute    let the tracker solve true metric scale (needs a few seconds of movement)
+    const q = new URLSearchParams(location.search);
+    this.slamShared = q.get('sync') === '1';
+    if (this.slamShared) { this.feedCanvas.hidden = true; this.renderer.autoClear = false; }
     try {
-      this.slam = await startSlam({ feedCanvas: this.feedCanvas, camera: this.camera, onFrame: () => this._frame(null), allowDesktop: new URLSearchParams(location.search).has('slam') });
+      this.slam = await startSlam({ feedCanvas: this.slamShared ? this.canvas : this.feedCanvas, ownsCanvas: !this.slamShared, camera: this.camera, onFrame: () => this._frame(null), allowDesktop: q.has('slam'), absoluteScale: q.get('scale') === 'absolute' });
     } catch (e) {
-      this.feedCanvas.hidden = true;
+      this.feedCanvas.hidden = true; this.renderer.autoClear = true; this.slamShared = false;
       this.renderer.setAnimationLoop((t, frame) => this._frame(frame));
       throw e;
     }
@@ -345,6 +352,7 @@ export class Stage {
       this.camera.lookAt(look);
     }
     for (const fn of this.frameCbs) fn(dt, frame);
+    if (this.slamShared) { this.renderer.resetState(); this.renderer.clearDepth(); } // the tracker has just drawn the camera image into this canvas
     this.renderer.render(this.scene, this.camera);
   }
 }
