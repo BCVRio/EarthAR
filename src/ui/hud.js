@@ -31,14 +31,47 @@ export class Hud {
     $('#btn-scale').onclick = (e) => { const open = scale.classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); };
     $('#scale-range').addEventListener('input', (e) => this.a.scale(sliderToDiameter(+e.target.value)));
     scale.querySelector('.presets').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) this.a.scale(+b.dataset.d, true); });
-    this.el.panel.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) this.a.panel(b.dataset.act); });
+    this.el.panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b || b.disabled) return;
+      if (b.dataset.act === 'toggle') { if (!this._swiped) this.setMinimised(!this.minimised); return; }
+      this.a.panel(b.dataset.act);
+    });
+    this._bindPanelSwipe();
     setInterval(() => this.tick(), 1000); this.tick();
+  }
+
+  /** Tuck the panel down to a slim title bar so the globe is in full view; the story keeps playing. */
+  setMinimised(min) {
+    this.minimised = !!min;
+    this.el.panel.classList.toggle('min', this.minimised);
+    const t = this.el.panel.querySelector('[data-act="toggle"]');
+    if (t) { t.setAttribute('aria-expanded', String(!this.minimised)); t.setAttribute('aria-label', this.minimised ? 'Show details' : 'Hide details'); }
+    this.a.minimised?.(this.minimised);
+  }
+  _bindPanelSwipe() {
+    // Swipe down on the header to minimise, up to restore. Only the header takes the
+    // gesture, so scrolling the text inside the panel is never hijacked.
+    const p = this.el.panel; let y0 = null, id = null;
+    p.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest('.p-head') || e.target.closest('[data-act="close"]')) return;
+      y0 = e.clientY; id = e.pointerId; this._swiped = false;
+    });
+    p.addEventListener('pointermove', (e) => {
+      if (y0 === null || e.pointerId !== id) return;
+      const dy = e.clientY - y0;
+      if (Math.abs(dy) > 36) { this._swiped = true; this.setMinimised(dy > 0); y0 = null; }
+    });
+    const end = () => { y0 = null; setTimeout(() => { this._swiped = false; }, 0); };
+    // on window: once minimised, the panel may no longer be under the finger when it lifts
+    addEventListener('pointerup', end); addEventListener('pointercancel', end);
   }
 
   tick() { this.el.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`; }
   setState(s) { document.body.dataset.state = s; if (s !== 'explore') { $('#scale').classList.remove('open'); $('#btn-scale').setAttribute('aria-expanded', 'false'); } }
   setZoom(z) { $('#zoom-out').disabled = z <= 0.001; $('#zoom-in').disabled = z >= 0.999; }
   setDetail(t) { const el = $('#detail'); el.textContent = t; el.hidden = !t; }
+  setProfileNote(html) { const el = $('#profile-note'); el.innerHTML = html; el.hidden = !html; }
   setPrompt(t) { $('#prompt-text').textContent = t || ''; }
   setBoot(p, text) { $('#boot-bar').style.width = `${Math.round(p * 100)}%`; if (text) $('#boot-text').textContent = text; }
   setModeNote(html, arLabel) { $('#mode-note').innerHTML = html; if (arLabel) $('#btn-ar').textContent = arLabel; }
@@ -85,6 +118,7 @@ export class Hud {
     const links = v.links?.length ? `<div class="links">${v.links.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>` : '';
     this.el.panel.style.setProperty('--pc', v.color || 'var(--accent)');
     this.el.panel.innerHTML = `
+      <button class="p-grab" data-act="toggle" aria-label="${this.minimised ? 'Show details' : 'Hide details'}" aria-expanded="${!this.minimised}"><i></i></button>
       <div class="p-head"><div class="t"><p class="p-kicker">${esc(v.kicker || '')}</p><h2 class="p-title">${esc(v.title)}</h2></div>
         <button class="icon" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="p-body">

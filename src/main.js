@@ -10,6 +10,7 @@ import { AudioManager } from './audio.js';
 import { STORIES, UI_SFX } from './content/stories.js';
 import { LAYERS, layerById, layerUrl, layerDate, regionUrl, detailBox, BASE_DETAIL } from './data/layers.js';
 import * as live from './data/live.js';
+import { PROFILE } from './profile.js';
 
 const stage = new Stage(document.querySelector('#gl'), document.querySelector('#cam'), document.querySelector('#hud'), document.querySelector('#feed'));
 const audio = new AudioManager();
@@ -26,24 +27,25 @@ const hud = new Hud({
   scale: (d, snap) => setDiameter(d, snap),
   layer: (id) => setLayer(id),
   zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
+  minimised: () => setState(app.state),
   story: (id) => openStory(id),
   panel: (act) => panelAction(act),
 });
 
 function setState(s) {
   app.state = s; hud.setState(s); spatial?.setState(s);
-  stage.liftView = (s === 'story' || s === 'probe') && innerWidth < 900;
+  stage.liftView = (s === 'story' || s === 'probe') && innerWidth < 900 && !hud.minimised;
 }
 const fmtTime = (t) => (t ? `${String(t).replace('T', ' ').slice(0, 16)} UTC` : 'just now');
 
 // ------------------------------------------------------------------ boot
 async function boot() {
   const tl = new THREE.TextureLoader();
-  const tex = async (url) => { const t = await tl.loadAsync(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; return t; };
+  const tex = async (url) => { const t = await tl.loadAsync(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = PROFILE.anisotropy; t.wrapS = THREE.RepeatWrapping; return t; };
   hud.setBoot(0.05, 'Assembling planet');
   const [model, day, night, m] = await Promise.all([
-    loadEarthModel('assets/earth.glb', (e) => { if (e.total) hud.setBoot(0.05 + 0.8 * (e.loaded / e.total)); }),
-    tex('assets/earth/day.jpg'), tex('assets/earth/night.jpg'), detectModes(),
+    PROFILE.originalScene ? loadEarthModel('assets/earth.glb', (e) => { if (e.total) hud.setBoot(0.05 + 0.8 * (e.loaded / e.total)); }) : null,
+    tex(`assets/earth/day${PROFILE.baseSuffix}.jpg`), tex(`assets/earth/night${PROFILE.baseSuffix}.jpg`), detectModes(),
     document.fonts?.load('600 40px "Chakra Petch"').catch(() => {}),
   ]);
   modes = m;
@@ -58,6 +60,7 @@ async function boot() {
   else if (modes.slam) hud.setModeNote('World-tracked AR: place the globe, then walk around it. Tracking on this device is powered by the <a href="https://8thwall.org" target="_blank" rel="noopener">8th Wall</a> engine, © Niantic Spatial, Inc., used under its <a href="external/xr/LICENSE" target="_blank" rel="noopener">XR Engine License</a>.', 'Enter AR');
   else if (modes.camera) hud.setModeNote('This browser has no WebXR, so AR uses your camera and motion sensors: the globe floats in front of you rather than locking to the floor.', 'Enter AR');
   else { hud.hideArButton(); hud.setModeNote('AR needs a phone, tablet or headset. On this device you can explore the same live globe in 3D.'); }
+  if (PROFILE.lite) hud.setProfileNote('Lite mode for glasses is on. <a href="?lite=0">Switch to full quality</a>');
   hud.setBoot(1);
   stage.viewerSet.visible = true; stage.place(globe, { fresh: true }); globe.anchor.visible = true; globe.uniforms.uReveal.value = 1; globe._sunTarget = 0.35;
   setState('intro');
@@ -113,7 +116,7 @@ function place() {
   globe.reveal();
   globe.autoRotate = !stage.worldLocked;
   globe._sunTarget = 1;
-  setTimeout(() => { if (app.state === 'placed') audio.voice(UI_SFX.welcome); }, 1400);
+  if (!app.welcomed) { app.welcomed = true; setTimeout(() => audio.voice(UI_SFX.welcome), 1400); } // said once per visit, not on every re-placement
   hud.setPrompt('');
   setState('placed');
 }
@@ -172,11 +175,11 @@ function updateDetail(dt) {
   const token = ++detailToken;
   if (!box) { globe.setPatch(null); hud.setDetail(''); return; }
   hud.setDetail('Loading close-up…');
-  loadImage(regionUrl(layer, box)).then((img) => {
+  loadImage(regionUrl(layer, box, PROFILE.patchSize)).then((img) => {
     if (token !== detailToken) return;
     const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true;
     globe.setPatch(t, box, layer === BASE_DETAIL);
-    const kmPerPx = ((box.half * 2) / 1536) * 111;
+    const kmPerPx = ((box.half * 2) / PROFILE.patchSize) * 111;
     hud.setDetail(`Close-up · about ${kmPerPx < 1 ? Math.round(kmPerPx * 1000) + ' m' : kmPerPx.toFixed(1) + ' km'} per pixel`);
   }).catch(() => { if (token === detailToken) { hud.setDetail('Close-up imagery unavailable'); detailKey = null; detailTimer = 5; } });
 }
@@ -191,7 +194,7 @@ async function setLayer(id) {
   if (!layer.gibs) { hud.setLayer(layer.id, false); globe.setLayerTexture(null); return; }
   hud.setLayer(layer.id, true);
   try {
-    const img = await loadImage(layerUrl(layer, globe.radius > 2 ? 4096 : 2048));
+    const img = await loadImage(layerUrl(layer, PROFILE.lite ? PROFILE.layerWidth : globe.radius > 2 ? 4096 : 2048));
     if (token !== app.layerToken) return;
     const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true;
     globe.setLayerTexture(t, { sunMix: layer.id === 'truecolor' ? 0.0 : 0.25 });
@@ -250,6 +253,7 @@ function openStory(id) {
   // world-locked and bigger than arm's reach: the viewer walks to the story instead of the globe turning to them
   if (!(stage.worldLocked && globe.radius > 0.75)) globe.focusStory(id, stage.viewCamera);
   if (s.layer && s.layer !== app.layer) setLayer(s.layer);
+  hud.setMinimised(false);
   setState('story');
   app.metrics = null;
   showStory();
@@ -318,6 +322,7 @@ function openProbe(hit) {
   audio.play(UI_SFX.next, 0.4);
   app.probe = hit;
   globe.setProbe(hit.dir);
+  hud.setMinimised(false);
   setState('probe');
   app.metrics = null;
   showProbe();

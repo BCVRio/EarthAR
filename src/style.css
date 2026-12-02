@@ -122,6 +122,14 @@ input[type='range'] { width: 100%; margin: 12px 0 10px; accent-color: var(--acce
 /* ---------- panel ---------- */
 #panel { position: absolute; left: 10px; right: 10px; bottom: calc(10px + var(--safe-b)); max-height: min(52vh, 500px); display: none; flex-direction: column; border-radius: 20px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(16px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.03) inset; overflow: hidden; }
 #panel::before { content: ''; position: absolute; left: 18px; right: 18px; top: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--pc, var(--accent)), transparent); }
+.p-grab { display: block; width: 100%; height: 22px; margin-bottom: -10px; flex: none; touch-action: none; }
+.p-grab i { display: block; width: 44px; height: 4px; border-radius: 2px; margin: 9px auto 0; background: rgba(160, 225, 245, 0.45); transition: background 0.2s; }
+.p-grab:hover i { background: var(--accent); }
+.p-head { touch-action: none; cursor: grab; }
+#panel { transition: max-height 0.28s ease; }
+#panel.min { max-height: 86px; }
+#panel.min .p-body, #panel.min .p-foot { display: none; }
+#panel.min .p-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 10px 18px; }
 .p-head .t { flex: 1; min-width: 0; }
 .p-kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pc, var(--accent)); margin: 0 0 4px; }

@@ -65,6 +65,20 @@ desktop browser (headless Chromium). The WebXR, 8th Wall and camera paths, and t
 panel in `src/ui/spatialPanel.js`, follow the specs but have not been run on a
 phone or headset yet — expect a round of on-device tuning.
 
+## Lite profile (AR glasses)
+
+Low-power glasses such as Snap Specs get a lighter build of the same app
+(`src/profile.js`): no recovered original scene (saves 14 MB and about 280 meshes),
+10k-triangle dioramas (`*-lite.glb`, made with `tools/decimate_glb.py`), 2K base maps,
+1x rendering without antialiasing, a reduced XR framebuffer with foveation, and smaller
+NASA requests. It switches on automatically for devices that identify as Spectacles or
+report very little memory; force it with `?lite=1` (remembered on that device) and
+turn it off with `?lite=0`. In lite mode the ozone story has no model, only its data layer.
+
+**Not yet run on Specs.** The user-agent check is a guess at how the Specs browser
+identifies itself; if lite does not switch on by itself there, open the site once with
+`?lite=1`.
+
 ## Controls
 
 - Drag to turn the globe, tap a beacon for a story, tap the surface to probe.
@@ -73,6 +87,8 @@ phone or headset yet — expect a round of on-device tuning.
   available from the size button.
 - World-tracked AR pins the globe to a spatial anchor, so it stays put as you walk
   around it.
+- Swipe the story panel's header down (or tap its handle) to shrink it to a title bar
+  and keep watching the globe; swipe up or tap to bring it back.
 - Headsets: trigger or pinch to select, grip to turn, grip with both hands and pull
   apart to resize.
 

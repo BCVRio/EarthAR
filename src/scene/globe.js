@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STORIES } from '../content/stories.js';
 import { eventStyle, subsolar } from '../data/live.js';
+import { PROFILE } from '../profile.js';
 
 const DEG = Math.PI / 180;
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -144,12 +145,13 @@ export class Globe {
     this.spinVel = new THREE.Vector2();
 
     this._buildEarth(textures);
-    this._mountModel();
+    this.markerDirs = Object.fromEntries(STORIES.map((s) => [s.id, new THREE.Vector3(...s.dir).normalize()]));
+    if (model) this._mountModel(); else this._mountStoriesOnly();
     this._buildBeacons();
     this._buildEvents();
     this._buildProbe();
     this.updateSun();
-    model.mixer.addEventListener('finished', (e) => this._onClipFinished(e));
+    model?.mixer.addEventListener('finished', (e) => this._onClipFinished(e));
   }
 
   // ---------------------------------------------------------------- build
@@ -163,7 +165,7 @@ export class Globe {
       uPatch: { value: blank }, uPatchBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uPatchMix: { value: 0 }, uPatchBase: { value: 1 },
     };
     this.earth = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 160, 80),
+      new THREE.SphereGeometry(1, ...PROFILE.sphere),
       new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: EARTH_VERT, fragmentShader: EARTH_FRAG }),
     );
     this.earth.rotation.y = LON_SHIFT;
@@ -192,6 +194,7 @@ export class Globe {
       const pivot = new THREE.Group(); pivot.add(sat); ring.add(pivot); ring.userData.pivot = pivot;
       this.rings.add(ring);
     }
+    this.rings.visible = PROFILE.rings;
     this.anchor.add(this.rings); // rings do not follow user spin
   }
 
@@ -210,14 +213,6 @@ export class Globe {
     src.visible = false;
     root.getObjectByName('Earth')?.traverse((o) => { if (o.isMesh) o.visible = false; });
     const markers = root.getObjectByName('Markers');
-    this.markerDirs = {};
-    root.updateMatrixWorld(true);
-    for (const s of STORIES) {
-      const m = root.getObjectByName(s.marker);
-      const lm = root.getObjectByName(s.landmark);
-      const p = (m || lm).getWorldPosition(new THREE.Vector3()).sub(c);
-      this.markerDirs[s.id] = p.normalize();
-    }
     if (markers) markers.visible = false;
     this.stage = new THREE.Group();
     this.stage.scale.setScalar(0.985 / r);
@@ -242,6 +237,11 @@ export class Globe {
       if (node) node.visible = false;
     }
     this.model.mixer.update(0);
+  }
+
+  /** Lite profile: no recovered scene, so stories exist only as beacons + upgraded dioramas. */
+  _mountStoriesOnly() {
+    for (const s of STORIES) this.stories.set(s.id, { story: s, node: null, actions: {}, state: 'off', current: null });
   }
 
   _buildBeacons() {
@@ -383,7 +383,7 @@ export class Globe {
     if (!cfg || !st || st.upgrade) return;
     st.upgrade = { loading: true };
     try {
-      const gltf = await new GLTFLoader().loadAsync(cfg.url);
+      const gltf = await new GLTFLoader().loadAsync(PROFILE.lite && cfg.lite ? cfg.lite : cfg.url);
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
@@ -520,7 +520,7 @@ export class Globe {
       this.spin.rotateY(dt * 0.05);
     }
 
-    this.model.mixer.update(dt);
+    this.model?.mixer.update(dt);
     this._updateUpgrades(dt);
 
     // Markers are sized for the whole-globe view. As the viewer zooms or walks in,

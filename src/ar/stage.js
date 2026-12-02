@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { preloadSlam, startSlam } from './slam.js';
+import { PROFILE } from '../profile.js';
 
 export async function detectModes() {
   let webxr = false;
@@ -22,19 +23,23 @@ export class Stage {
   constructor(canvas, video, overlayRoot, feedCanvas) {
     this.canvas = canvas; this.video = video; this.overlayRoot = overlayRoot; this.feedCanvas = feedCanvas;
     this.mode = 'viewer';
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: PROFILE.antialias, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, PROFILE.pixelRatio));
+    this.renderer.xr.setFramebufferScaleFactor(PROFILE.xrScale);
+    if (PROFILE.lite) this.renderer.xr.setFoveation(1);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.xr.enabled = true;
     this.scene = new THREE.Scene();
     // soft studio reflections so PBR diorama materials (ice, water, metal) read properly
-    this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.45;
+    if (PROFILE.environment) {
+      this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.45;
+    }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 0.95;
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.02, 2000);
     this.camera.position.set(0, 1.5, 0);
     this.scene.add(this.camera);
-    this.scene.add(new THREE.HemisphereLight(0xdff6ff, 0x24384a, 1.5));
+    this.scene.add(new THREE.HemisphereLight(0xdff6ff, 0x24384a, PROFILE.environment ? 1.5 : 2.6));
     const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(3, 6, 4); this.scene.add(key);
 
     // placement reticle (WebXR hit-test)
