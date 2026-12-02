@@ -4,6 +4,7 @@
 //   'viewer' – plain 3D with a floor grid and a human-scale reference
 // Nothing in here depends on a vendor SDK.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export async function detectModes() {
   let webxr = false;
@@ -21,6 +22,10 @@ export class Stage {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.xr.enabled = true;
     this.scene = new THREE.Scene();
+    // soft studio reflections so PBR diorama materials (ice, water, metal) read properly
+    this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.45;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 0.95;
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.02, 2000);
     this.camera.position.set(0, 1.5, 0);
     this.scene.add(this.camera);
@@ -196,6 +201,7 @@ export class Stage {
         }
         const f = p.clone().sub(cam); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
         this.placement = { p, f };
+        this._lockTo(globe);
       }
       const { p, f } = this.placement;
       globe.anchor.position.copy(p).addScaledVector(f, Math.max(0, r - 0.3)).add(new THREE.Vector3(0, r + 0.14, 0));
@@ -216,6 +222,32 @@ export class Stage {
     return true;
   }
 
+  /**
+   * World lock. The globe lives in the session's tracked reference space, so it
+   * already stays put as the user walks. Where the device supports WebXR anchors
+   * we also pin the placement point to a spatial anchor: the system then keeps
+   * correcting that point as its map of the room improves, which stops slow drift
+   * on long sessions and large globes.
+   */
+  _lockTo(globe) {
+    this._anchored = globe;
+    this.anchor?.delete?.();
+    this.anchor = null;
+    const hit = this.lastHit;
+    if (!hit?.createAnchor) return;
+    hit.createAnchor().then((a) => { this.anchor = a; }).catch(() => { /* anchors unsupported: reference-space lock only */ });
+  }
+  _followAnchor(frame, ref) {
+    if (!this.anchor || !this.placement || !this._anchored?.anchor.visible) return;
+    const pose = frame.getPose(this.anchor.anchorSpace, ref);
+    if (!pose) return;
+    const t = pose.transform.position;
+    if (Math.abs(t.x - this.placement.p.x) + Math.abs(t.y - this.placement.p.y) + Math.abs(t.z - this.placement.p.z) < 0.002) return;
+    this.placement.p.set(t.x, t.y, t.z);
+    this.place(this._anchored, { fresh: false });
+  }
+  get worldLocked() { return this.mode === 'webxr'; }
+
   orbitViewer(dx, dy) {
     this.viewOrbit.yaw -= dx; this.viewOrbit.pitch = THREE.MathUtils.clamp(this.viewOrbit.pitch + dy, -0.35, 1.2);
   }
@@ -228,6 +260,8 @@ export class Stage {
       const ref = this.renderer.xr.getReferenceSpace();
       const pose = hits.length ? hits[0].getPose(ref) : null;
       this.hasHit = !!pose;
+      this.lastHit = pose ? hits[0] : null;
+      this._followAnchor(frame, ref);
       if (pose) this.reticle.matrix.fromArray(pose.transform.matrix);
       this.reticle.visible = !!pose && this.showReticle;
       this._updateGrab();

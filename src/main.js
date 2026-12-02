@@ -100,7 +100,7 @@ function place() {
   stage.showReticle = false;
   globe.anchor.visible = true;
   globe.reveal();
-  globe.autoRotate = true;
+  globe.autoRotate = !stage.worldLocked;
   globe._sunTarget = 1;
   audio.play(UI_SFX.welcome, 0.9);
   hud.setPrompt('');
@@ -111,6 +111,7 @@ function begin() {
   audio.play(UI_SFX.begin);
   globe.showBeacons(true);
   globe.showEvents(true);
+  for (const s of STORIES) if (s.upgrade) globe.loadUpgrade(s);
   setLayer(app.layer);
   setState('explore');
 }
@@ -203,7 +204,8 @@ function openStory(id) {
   audio.play(s.sfx.start, 0.6);
   audio.ambience(s.sfx.loop);
   globe.enterStory(id);
-  globe.focusStory(id, stage.viewCamera);
+  // world-locked and bigger than arm's reach: the viewer walks to the story instead of the globe turning to them
+  if (!(stage.worldLocked && globe.radius > 0.75)) globe.focusStory(id, stage.viewCamera);
   if (s.layer && s.layer !== app.layer) setLayer(s.layer);
   setState('story');
   app.metrics = null;

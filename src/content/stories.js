@@ -14,6 +14,8 @@ export const STORIES = [
     sfx: { start: 'exr-polar-start', loop: 'exr-polar-loop', end: 'exr-polar-loop-finish' },
     vo: ['vo-polar-ice-recession-page1', 'vo-polar-ice-recession-page2'],
     geo: { lat: 86, lon: 0, place: 'Central Arctic Ocean' },
+    // higher-fidelity replacement for the recovered diorama (see README, "Upgraded dioramas")
+    upgrade: { url: 'assets/dioramas/iceberg.glb', size: 0.5 },
     layer: 'ice',
     pages: [
       'With global temperatures continuing to rise, ice sheets and sea ice in the Arctic and Antarctic are now melting at an unprecedented rate. The loss of this ice threatens the survival of the many species that depend on it – including iconic creatures like polar bears – most of which will become extinct if the situation cannot be reversed. According to the latest predictions, the current rate of melting is likely to cause a global sea level of rise of around 17 centimeters by 2100, resulting in the displacement of huge numbers of people living in coastal or low-lying areas.',

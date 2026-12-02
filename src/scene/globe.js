@@ -7,6 +7,7 @@
 //       earth sphere, atmosphere, beacons, event points, probe pin
 //       stage – recovered EarthXR model, re-centred and scaled to the unit sphere
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STORIES } from '../content/stories.js';
 import { eventStyle, subsolar } from '../data/live.js';
 
@@ -339,6 +340,49 @@ export class Globe {
     this.probePin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   }
 
+  // ---------------------------------------------------------------- upgraded dioramas
+  /**
+   * Stories can swap their recovered diorama for a higher-fidelity model
+   * (`story.upgrade` in content/stories.js). The model is normalised to sit on the
+   * globe surface at the story's location and is animated procedurally, since
+   * generated meshes carry none of the original rigging.
+   */
+  async loadUpgrade(story) {
+    const cfg = story.upgrade; const st = this.stories.get(story.id);
+    if (!cfg || !st || st.upgrade) return;
+    st.upgrade = { loading: true };
+    try {
+      const gltf = await new GLTFLoader().loadAsync(cfg.url);
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+      const k = (cfg.size ?? 0.42) / Math.max(size.x, size.z);
+      model.position.set(-c.x * k, -box.min.y * k + (cfg.lift ?? 0), -c.z * k);
+      model.scale.setScalar(k);
+      model.rotation.y = cfg.yaw ?? 0;
+      const holder = new THREE.Group(); holder.add(model);
+      const mount = new THREE.Group();
+      const dir = this.markerDirs[story.id];
+      mount.position.copy(dir).multiplyScalar(cfg.radius ?? 0.995);
+      mount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      mount.add(holder); mount.visible = false; holder.scale.setScalar(0.0001);
+      this.spin.add(mount);
+      st.upgrade = { mount, holder, t: 0, target: 0 };
+      if (this.activeStory === story.id && st.state !== 'off') { this._setAction(st, 'off'); if (st.node) st.node.visible = false; st.upgrade.target = 1; mount.visible = true; }
+    } catch (e) { console.warn('upgrade model failed, keeping the original diorama', story.id, e); st.upgrade = null; }
+  }
+  _updateUpgrades(dt) {
+    for (const st of this.stories.values()) {
+      const u = st.upgrade; if (!u?.mount) continue;
+      if (u.t === u.target && !u.target) continue;
+      u.t += Math.sign(u.target - u.t) * Math.min(Math.abs(u.target - u.t), dt / (u.target ? 0.9 : 0.45));
+      const x = u.t; const back = 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2); // ease-out-back
+      u.holder.scale.setScalar(Math.max(0.0001, u.target ? back : x * x));
+      u.holder.position.y = Math.sin(this.time * 1.1) * 0.004 * x;
+      if (u.t === 0) u.mount.visible = false;
+    }
+  }
+
   // ---------------------------------------------------------------- stories
   _setAction(st, key) {
     const next = st.actions[key];
@@ -357,13 +401,14 @@ export class Globe {
     if (this.activeStory && this.activeStory !== id) this.exitStory();
     const st = this.stories.get(id); if (!st) return;
     this.activeStory = id;
-    if (st.node) st.node.visible = true;
-    this._setAction(st, 'start');
+    if (st.upgrade?.mount) { st.upgrade.mount.visible = true; st.upgrade.target = 1; }
+    else { if (st.node) st.node.visible = true; this._setAction(st, 'start'); }
     this.autoRotate = false;
   }
   exitStory() {
     const st = this.stories.get(this.activeStory); if (!st) return;
     this.activeStory = null;
+    if (st.upgrade?.mount) st.upgrade.target = 0;
     if (st.state !== 'off') this._setAction(st, 'end');
   }
 
@@ -444,6 +489,7 @@ export class Globe {
     }
 
     this.model.mixer.update(dt);
+    this._updateUpgrades(dt);
 
     this.beaconsShown = ease(this.beaconsShown, this.beaconsTarget, 4);
     for (const st of this.stories.values()) {

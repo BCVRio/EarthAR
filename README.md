@@ -72,6 +72,20 @@ deployment should use their paid tier.
 To add a layer, append an entry to `src/data/layers.js` with a GIBS layer name. To add
 a story metric, edit `storyMetrics()` in `src/data/live.js`.
 
+## Upgraded dioramas
+
+Five of the six story dioramas (all but ozone, which is a data layer rather than a
+model) have been regenerated at higher fidelity. For each one a concept image was
+made with Higgsfield (GPT Image), converted to a textured PBR mesh with Meshy 7
+(40–50k triangles), then shrunk with `tools/optimize_glb.py`, which re-encodes the
+embedded textures. They live in `public/assets/dioramas/` and are switched on per
+story by the `upgrade` field in `src/content/stories.js`; remove that field to fall
+back to the recovered original.
+
+Trade-off: the generated meshes are single static objects, so the original rigged
+motion (swimming fish, the vulture, the bear) is replaced by a simple rise-in and
+idle float. The originals and their animation remain in `earth.glb`.
+
 ## Project layout
 
 ```
@@ -84,7 +98,7 @@ src/
   data/layers.js       satellite layer catalogue
   content/stories.js   story text, audio, geography
   ui/hud.js            2D interface      ui/spatialPanel.js   in-world interface for headsets
-public/assets/         earth.glb, base maps, audio
+public/assets/         earth.glb, upgraded dioramas, base maps, audio
 recovered/ui/          original UI art, kept for reference
 tools/recover/         scripts used to extract the original build
 ```
@@ -109,5 +123,4 @@ recovered; behaviour was rebuilt from the scene structure and animator states.
 
 What changed from the original: the low-poly cartoon Earth is replaced by real NASA
 imagery, the baked-image UI is rebuilt in HTML, and the red map pins are replaced by
-beacons. The six dioramas are the originals, at their original (low) texture
-resolution.
+beacons. Five of the six dioramas are regenerated at higher fidelity (see above).
