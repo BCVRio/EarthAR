@@ -138,8 +138,9 @@ export class Stage {
 
   async _startXR() {
     const session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures: ['hit-test'],
-      optionalFeatures: ['dom-overlay', 'local-floor', 'anchors', 'hand-tracking'],
+      // Surface detection is optional: headsets without a depth sensor (Quest 2) may not
+      // offer it, and placement falls back to a point on the floor ahead of the viewer.
+      optionalFeatures: ['hit-test', 'dom-overlay', 'local-floor', 'anchors', 'hand-tracking'],
       domOverlay: { root: this.overlayRoot },
     });
     this.renderer.xr.setReferenceSpaceType('local');
@@ -150,7 +151,7 @@ export class Stage {
     this.hasDomOverlay = !!session.domOverlayState;
     document.body.dataset.overlay = this.hasDomOverlay ? 'dom' : 'spatial';
     const viewer = await session.requestReferenceSpace('viewer');
-    this.hitSource = await session.requestHitTestSource({ space: viewer });
+    try { this.hitSource = await session.requestHitTestSource({ space: viewer }); } catch { this.hitSource = null; }
     session.addEventListener('end', () => { this.hitSource = null; this.session = null; this.handlers.sessionend?.(); });
     this._setupControllers();
   }
@@ -305,8 +306,8 @@ export class Stage {
   // ------------------------------------------------------------ frame
   _frame(frame) {
     const dt = Math.min(this.clock.getDelta(), 0.1);
-    if (frame && this.hitSource) {
-      const hits = frame.getHitTestResults(this.hitSource);
+    if (frame && this.session) {
+      const hits = this.hitSource ? frame.getHitTestResults(this.hitSource) : [];
       const ref = this.renderer.xr.getReferenceSpace();
       const pose = hits.length ? hits[0].getPose(ref) : null;
       this.hasHit = !!pose;
