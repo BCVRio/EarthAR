@@ -19,7 +19,12 @@ export class Hud {
     $('#btn-3d').onclick = () => this.a.start('viewer');
     $('#btn-place').onclick = () => this.a.place();
     $('#btn-begin').onclick = () => this.a.begin();
-    $('#btn-reset').onclick = () => this.a.reset();
+    // tap: re-pin the globe in front of you; press and hold: place it somewhere new
+    { const b = $('#btn-reset'); let hold = 0, held = false;
+      b.addEventListener('pointerdown', () => { held = false; clearTimeout(hold); hold = setTimeout(() => { held = true; this.a.reset(); }, 550); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(hold));
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      b.onclick = () => { if (!held) this.a.repin(); held = false; }; }
     $('#zoom-in').onclick = () => this.a.zoom(1);
     $('#zoom-out').onclick = () => this.a.zoom(-1);
     $('#btn-globe').onclick = () => this.a.globe();

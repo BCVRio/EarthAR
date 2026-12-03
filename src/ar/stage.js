@@ -237,7 +237,7 @@ export class Stage {
           p = cam.clone().addScaledVector(f, 1.2); p.y = cam.y - 1.2;
         }
         const f = p.clone().sub(cam); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
-        this.placement = { p, f, eye: this.mode === 'slam' && this._floating ? cam.y : null };
+        this.placement = { p, f, eye: this.mode === 'slam' && this._floating ? cam.y : null, dist: Math.hypot(p.x - cam.x, p.z - cam.z), drop: cam.y - p.y };
         this._lockTo(globe);
       }
       const { p, f, eye } = this.placement;
@@ -258,6 +258,28 @@ export class Stage {
       this._viewerTarget = { c: globe.anchor.position.clone(), d: r + (Math.max(1.5, r * 3.8) - r) * this.zoomFactor, r };
     }
     return true;
+  }
+
+  /**
+   * Re-pin. Phone tracking slowly slides the room's map, and the globe slides with it.
+   * This puts the globe straight back in front of the viewer, at the distance and height
+   * it was first placed at, facing them the same way, without leaving what they were doing.
+   * Returns the turn (radians about the vertical) between the old placement and the new one.
+   */
+  repin(globe) {
+    if (!this.tracked || !this.placement) return null;
+    const cam = this.viewCamera.getWorldPosition(new THREE.Vector3());
+    const f = this.viewCamera.getWorldDirection(new THREE.Vector3()); f.y = 0;
+    if (f.lengthSq() < 1e-4) return null; // looking straight up or down: no usable heading
+    f.normalize();
+    const old = this.placement;
+    const turn = Math.atan2(f.x, f.z) - Math.atan2(old.f.x, old.f.z);
+    const dist = Math.max(0.5, old.dist ?? 1.2);
+    const p = cam.clone().addScaledVector(f, dist); p.y = cam.y - (old.drop ?? 1.2);
+    this.placement = { ...old, p, f, eye: old.eye != null ? cam.y : null };
+    this.anchor?.delete?.(); this.anchor = null; // the old spatial anchor would pull the globe back to where it drifted
+    this.place(globe, { fresh: false });
+    return turn;
   }
 
   /**

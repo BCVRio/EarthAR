@@ -32,6 +32,7 @@ const hud = new Hud({
   place: () => place(),
   begin: () => begin(),
   reset: () => reset(),
+  repin: () => repin(),
   exit: () => stage.end(),
   sound: (on) => audio.setMuted(!on),
   scale: (d, snap) => setDiameter(d, snap),
@@ -184,6 +185,13 @@ function begin() {
   setSats(satsPref === '1');
   setLayer(app.layer);
   setState('explore');
+  // when the phone tracker loses the room and finds it again, the globe has usually moved: offer the fix
+  clearInterval(app.driftWatch); let lost = false;
+  app.driftWatch = setInterval(() => {
+    if (stage.mode !== 'slam' || !globe.anchor.visible) { lost = false; return; }
+    if (!stage.trackingReady) lost = true;
+    else if (lost) { lost = false; hud.toast('Tracking recovered. Tap ⌖ to re-pin the globe in front of you.'); }
+  }, 1000);
 }
 
 function reset() {
@@ -197,6 +205,17 @@ function reset() {
   } else {
     stage.place(globe, { fresh: true }); globe.reveal();
   }
+}
+
+/** Quick fix for drift: snap the globe back in front of the viewer and carry on (hold the button for a full re-placement). */
+function repin() {
+  if (!stage.tracked || !globe.anchor.visible || app.flying || app.state === 'placing') { reset(); return; }
+  const turn = stage.repin(globe);
+  if (turn == null) { hud.toast('Look ahead, then tap again to re-pin the globe.'); return; }
+  if (!app.surface) globe.spin.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn)); // keep the same side facing the viewer
+  audio.play(UI_SFX.reset, 0.4);
+  spatial?.markDirty();
+  hud.toast('Globe re-pinned in front of you. Hold the button to place it somewhere new.');
 }
 
 function setDiameter(d, snap) {

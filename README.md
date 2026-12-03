@@ -65,7 +65,7 @@ framework does not include world tracking.
 
 #### Tuning tracking
 
-The phone tracker accumulates small errors as you walk, which shows as slow drift.
+The phone tracker accumulates small errors as you walk, which shows as slow drift. Tapping the ⌖ button re-pins the globe straight in front of you, at its original distance and height, without leaving the story you are in; holding it starts a full re-placement.
 Two variants can be tried from the address bar while this is tuned:
 
 - `?sync=1` draws the camera image and the 3D scene into one canvas so they cannot be
