@@ -88,8 +88,10 @@ const W_FRAG = /* glsl */ `
   varying vec2 vP;
   void main() {
     float r = length(vP);
-    float ripple = sin(vP.x * 38.0 + uTime * 1.6) * sin(vP.y * 31.0 - uTime * 1.2) * 0.5 + 0.5;
-    vec3 col = uColor * (0.82 + 0.3 * ripple) + vec3(0.25) * pow(ripple, 6.0);
+    // three wave trains crossing at odd angles, so the surface never settles into a regular pattern
+    float w = sin(dot(vP, vec2(21.0, 9.0)) + uTime * 1.5) + sin(dot(vP, vec2(-8.0, 26.0)) - uTime * 1.1) + sin(dot(vP, vec2(13.0, -17.0)) + uTime * 0.8 + sin(vP.x * 6.0) * 1.5);
+    float ripple = w / 6.0 + 0.5;
+    vec3 col = uColor * (0.86 + 0.24 * ripple) + vec3(0.18) * pow(ripple, 8.0);
     float a = uOpacity * (1.0 - smoothstep(0.9, 1.0, r));
     if (a < 0.01) discard;
     gl_FragColor = vec4(col, a);
@@ -264,7 +266,7 @@ export function attachFx(id, holder, model) {
   // ----- the longer, staged sequences. `c` below is the position in the story's loop, 0 to 1.
   const loop = (T) => (time % T) / T;
   if (id === 'glacier') {
-    const lake = add(water('#58c7d6', 0.7)); lake.scale.setScalar(0.3); lake.position.set(0.05, 0, 0.33);
+    const lake = add(water('#58c7d6', 0.7)); lake.scale.setScalar(0.14); lake.position.set(0.05, 0, 0.47);
     const melt = add(particles({ count: 140, mode: 2, color: '#d6f4fb', size: 0.012, speed: 0.22, top: 0.03, area: 0.34, sway: 0.006, opacity: 0.85, origin: [0.05, 0.03, 0.2] }));
     const calve = add(particles({ count: 60, mode: 0, color: '#ffffff', size: 0.02, speed: 0.5, top: 0.22, area: 0.22, sway: 0.01, origin: [0.02, 0.02, 0.12] }));
     add(particles({ count: 120, mode: 0, color: '#ffffff', size: 0.009, speed: 0.07, top: 0.95, area: 1.2, sway: 0.03, opacity: 0.8 }));
@@ -276,7 +278,7 @@ export function attachFx(id, holder, model) {
       melt.material.uniforms.uOpacity.value = 0.2 + 0.7 * summer;
       calve.material.uniforms.uOpacity.value = ramp(c, 0.35, 0.5) * (1 - ramp(c, 0.7, 0.85));
       mist.material.uniforms.uOpacity.value = 0.08 + 0.2 * summer;
-      lake.position.y = 0.006 + 0.035 * summer; lake.scale.setScalar(0.24 + 0.14 * summer);
+      lake.position.y = 0.004 + 0.012 * summer; lake.scale.setScalar(0.09 + 0.07 * summer);
     });
   } else if (id === 'aral') {
     const sea = add(water('#3f8fb0', 0.82)); sea.scale.setScalar(0.62);
@@ -309,7 +311,7 @@ export function attachFx(id, holder, model) {
     });
   } else if (id === 'fish') {
     const sea = add(water('#2d7fa6', 0.6)); sea.scale.setScalar(0.95); sea.position.y = 0.012;
-    const boat = add(actor('trawler', 0.3)); const shoal = [];
+    const boat = add(actor('trawler', 0.36)); const shoal = [];
     for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.5 + (i % 4) * 0.05, h: 0.03, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
     for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.2 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
     const wake = add(particles({ count: 60, mode: 3, color: '#ffffff', size: 0.012, speed: 0.6, top: 0.01, area: 0.05, sway: 0.01, opacity: 0.7 }));
@@ -346,7 +348,7 @@ export function attachFx(id, holder, model) {
       flash.intensity = power > 0.6 && Math.sin(time * 37) * Math.sin(time * 13.7) > 0.86 ? 6 : 0;
     });
   } else if (id === 'rivers') {
-    const lake = add(water('#2f7f9e', 0.86)); lake.scale.setScalar(0.52);
+    const lake = add(water('#2f7f9e', 0.86)); lake.scale.setScalar(0.34); lake.position.z = -0.2;
     const flow = add(particles({ count: 90, mode: 2, color: '#e6f6fb', size: 0.012, speed: 0.3, top: 0.02, area: 0.4, sway: 0.006, opacity: 0.8, origin: [0, 0.03, 0.34] }));
     const haze = add(particles({ count: 60, mode: 1, color: '#f1e3c8', size: 0.05, speed: 0.05, top: 0.5, area: 0.9, sway: 0.03, opacity: 0.12 }));
     tick.push(() => {
@@ -394,7 +396,7 @@ export function attachFx(id, holder, model) {
     });
   } else if (id === 'wolves') {
     const pack = [];
-    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.11 - i * 0.006)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
+    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.16 - i * 0.008)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
     const river = add(particles({ count: 150, mode: 2, color: '#d9f1fa', size: 0.012, speed: 0.2, top: 0.012, area: 0.9, sway: 0.008, opacity: 0.8, origin: [0, 0.02, 0.12] }));
     const willows = [];
     for (let i = 0; i < 26; i++) { const x = -0.45 + (i / 26) * 0.9; const t = add(sapling(0.08 + (i % 4) * 0.012, '#7fae4a')); t.position.set(x, 0.004, 0.2 + ((i % 3) - 1) * 0.045 + Math.sin(x * 6) * 0.03); willows.push({ m: t, at: 0.22 + (i % 7) * 0.05 }); }
@@ -404,7 +406,7 @@ export function attachFx(id, holder, model) {
       const c = loop(42);
       // the pack runs the valley; with the elk kept moving, the willows come back along the river, and then the birds
       pack.forEach((w) => {
-        const a = time * 0.42 - w.lag; const rx = 0.58 + w.side, rz = 0.42 + w.side;
+        const a = time * 0.42 - w.lag; const rx = 0.42 + w.side, rz = 0.3 + w.side;
         w.m.position.set(Math.cos(a) * rx, 0.012 + Math.abs(Math.sin(time * 7 - w.lag * 9)) * 0.012, Math.sin(a) * rz);
         w.m.rotation.set(Math.sin(time * 7 - w.lag * 9) * 0.14, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), 0);
       });
