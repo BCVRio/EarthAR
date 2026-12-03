@@ -52,6 +52,7 @@ export class Hud {
   setMinimised(min) {
     this.minimised = !!min;
     this.el.panel.classList.toggle('min', this.minimised);
+    if (this.minimised) document.body.dataset.panelMin = '1'; else delete document.body.dataset.panelMin;
     const t = this.el.panel.querySelector('[data-act="toggle"]');
     if (t) { t.setAttribute('aria-expanded', String(!this.minimised)); t.setAttribute('aria-label', this.minimised ? 'Show details' : 'Hide details'); }
     this.a.minimised?.(this.minimised);
