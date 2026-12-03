@@ -121,6 +121,11 @@ input[type='range'] { width: 100%; margin: 12px 0 10px; accent-color: var(--acce
 .chip[aria-selected='true'] { color: #021018; background: linear-gradient(135deg, #7df3ff, #5dffc3); border-color: transparent; }
 .chip.loading { animation: blink 0.9s infinite; }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); box-shadow: 0 0 8px var(--c, var(--accent)); }
+.chip.toggle { --c: #7fe8ff; padding: 7px 12px; min-height: 34px; font-size: 11.5px; }
+.chip.toggle small { font-family: var(--mono); color: var(--mute); font-size: 10.5px; }
+.chip.toggle[aria-pressed='false'] { opacity: 0.6; }
+.chip.toggle[aria-pressed='false'] .dot { background: transparent; box-shadow: none; border: 1px solid var(--mute); }
+body[data-surface='1'] #overlay-row { display: none !important; }
 #story-row .chip { padding: 12px 15px; min-height: 44px; }
 #legend { display: flex; align-items: center; gap: 10px; padding: 6px 14px 8px; font-size: 12px; color: var(--mute); min-height: 30px; }
 #legend .ramp { flex: none; width: 92px; height: 6px; border-radius: 3px; }

@@ -227,6 +227,87 @@ export async function storyMetrics(story, eventList = []) {
     try { const v = await vitals(); if (v.co2) tiles.push(tile('CO₂ in the air', v.co2.ppm.toFixed(1), 'ppm', `Mauna Loa, ${v.co2.date}`)); } catch { /* optional */ }
     footnote = 'Full midday sun delivers about 1,000 W to every square metre of panel.';
   }
+  if (story.id === 'glacier') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('On the glacier', r(w.temperature_2m), '°C', w.temperature_2m > 0 ? 'above freezing: the surface is melting' : 'below freezing', w.temperature_2m > 0 ? 'warn' : undefined));
+      tiles.push(tile('Snow or rain, 30 days', r(w.rain30, 0), 'mm', 'snowfall is what feeds a glacier'));
+      tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`));
+    }
+    footnote = 'Conditions right now on the Great Aletsch, about 2,400 m up.';
+  } else if (story.id === 'aral') {
+    const [w, a] = await Promise.all([grab(weather, lat, lon), grab(air, lat, lon)]);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', place));
+      tiles.push(tile('Rain, last 30 days', r(w.rain30), 'mm', 'this is now a desert', w.rain30 < 5 ? 'warn' : undefined));
+    }
+    if (a) tiles.push(tile('Dust in the air', r(a.dust, 0), 'µg/m³', `US AQI ${r(a.us_aqi, 0)} · ${aqiWord(a.us_aqi)}`, a.dust > 100 ? 'warn' : undefined));
+    footnote = 'Today’s conditions at Moynaq, the former port, where the shore is now tens of kilometres away.';
+  } else if (story.id === 'permafrost') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', w.temperature_2m > 0 ? 'above freezing: the ground is thawing' : 'frozen for now', w.temperature_2m > 0 ? 'warn' : undefined));
+      tiles.push(tile('Topsoil moisture', r(w.soil_moisture_0_to_1cm * 100, 0), '%', 'meltwater in the upper soil'));
+      tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`));
+    }
+    footnote = 'Conditions right now at the Batagaika crater in north-east Siberia.';
+  } else if (story.id === 'fish') {
+    const [m, w] = await Promise.all([grab(marine, 46.5, -50.5), grab(weather, lat, lon)]);
+    if (m) {
+      tiles.push(tile('Sea surface, Grand Banks', r(m.sea_surface_temperature), '°C', 'cod need cold water'));
+      tiles.push(tile('Wave height', r(m.wave_height), 'm', 'on the fishing grounds'));
+    }
+    if (w) tiles.push(tile('Wind at St. John’s', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)} · ${r(w.temperature_2m)} °C`));
+    footnote = 'Fish stocks cannot be watched live; these are today’s conditions on the Grand Banks.';
+  } else if (story.id === 'storms') {
+    const [m, w] = await Promise.all([grab(marine, 27.5, -89.5), grab(weather, lat, lon)]);
+    if (m) tiles.push(tile('Gulf of Mexico', r(m.sea_surface_temperature), '°C', m.sea_surface_temperature >= 26.5 ? 'warm enough to fuel a hurricane' : 'below the 26.5 °C hurricanes need', m.sea_surface_temperature >= 26.5 ? 'warn' : undefined));
+    if (w) tiles.push(tile('Wind in New Orleans', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`));
+    const st = eventList.filter((e) => e.cat === 'severeStorms');
+    tiles.push(tile('Severe storms now', eventList.eonetOk ? String(st.length) : null, '', eventList.eonetOk ? 'tracked worldwide · NASA EONET' : 'NASA event feed is offline', st.length ? 'warn' : undefined));
+    footnote = 'Hurricanes need sea-surface water of about 26.5 °C or warmer to form and grow.';
+  } else if (story.id === 'rivers') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', place));
+      tiles.push(tile('Rain, last 30 days', r(w.rain30), 'mm', `${r(w.rain7)} mm in the last 7`, w.rain30 < 5 ? 'warn' : undefined));
+      tiles.push(tile('Sunlight', r(w.shortwave_radiation, 0), 'W/m²', 'heat that evaporates the lake'));
+    }
+    footnote = 'Lake level is not in a live feed here; these are today’s conditions at the dam.';
+  } else if (story.id === 'fashion') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', place));
+      tiles.push(tile('Rain, last 30 days', r(w.rain30), 'mm', 'almost nothing rots here', w.rain30 < 1 ? 'warn' : undefined));
+      tiles.push(tile('Humidity', r(w.relative_humidity_2m, 0), '%', `wind ${r(w.wind_speed_10m, 0)} km/h`));
+    }
+    footnote = 'The Atacama is so dry that discarded clothes can lie for decades without breaking down.';
+  } else if (story.id === 'greenwall') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', place));
+      tiles.push(tile('Rain, last 30 days', r(w.rain30, 0), 'mm', `${r(w.rain7, 0)} mm in the last 7`));
+      tiles.push(tile('Topsoil moisture', r(w.soil_moisture_0_to_1cm * 100, 0), '%', 'what young trees live on'));
+    }
+    footnote = 'Almost all the year’s rain here falls between July and September.';
+  } else if (story.id === 'wolves') {
+    const w = await grab(weather, lat, lon);
+    if (w) {
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', place));
+      tiles.push(tile('Snow or rain, 7 days', r(w.rain7, 0), 'mm', 'as water'));
+      tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`));
+    }
+    footnote = 'Conditions right now in the Lamar Valley, where the first wolves were released.';
+  } else if (story.id === 'bees') {
+    const [w, a] = await Promise.all([grab(weather, lat, lon), grab(air, lat, lon)]);
+    if (w) {
+      const flying = w.is_day && w.temperature_2m >= 13 && w.wind_speed_10m < 25 && w.precipitation < 0.2;
+      tiles.push(tile('Bee weather', flying ? 'Flying' : 'Grounded', '', flying ? 'warm, calm and dry enough to forage' : 'too cold, dark, wet or windy to forage', flying ? undefined : 'warn'));
+      tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', `wind ${r(w.wind_speed_10m, 0)} km/h`));
+    }
+    if (a) tiles.push(tile('Air quality', r(a.us_aqi, 0), 'US AQI', aqiWord(a.us_aqi), a.us_aqi > 100 ? 'warn' : undefined));
+    footnote = 'Honeybees forage in daylight above about 13 °C, in light wind and without rain.';
+  }
   return { tiles, time, source: 'Open-Meteo (ECMWF / CAMS models)', footnote, failed: tiles.every((t) => t.value === '—') };
 }
 

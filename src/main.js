@@ -11,6 +11,7 @@ import { STORIES, UI_SFX } from './content/stories.js';
 import { LAYERS, layerById, layerUrl, layerDate, regionUrl, detailBox, BASE_DETAIL } from './data/layers.js';
 import * as live from './data/live.js';
 import { PROFILE } from './profile.js';
+import * as sats from './data/satellites.js';
 import { Place, E_MAX, E_MIN } from './scene/place.js';
 
 const stage = new Stage(document.querySelector('#gl'), document.querySelector('#cam'), document.querySelector('#hud'), document.querySelector('#feed'));
@@ -37,6 +38,7 @@ const hud = new Hud({
   layer: (id) => setLayer(id),
   zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
   globe: () => { if (app.state === 'story') closePanel(); else leaveSurface(); },
+  sats: () => setSats(!app.satsOn),
   minimised: () => setState(app.state),
   story: (id) => openStory(id),
   panel: (act) => panelAction(act),
@@ -108,6 +110,18 @@ async function boot() {
   live.vitals().then((v) => { app.vitals = v; updateVitals(); }).catch(() => {});
   const pollIss = () => { if (document.hidden) return; live.iss().then((f) => { app.iss = f; globe.setIss(f, 5); if (app.state === 'probe' && app.probe?.iss) showIss(); }).catch(() => {}); };
   pollIss(); setInterval(pollIss, 5000);
+  // live satellites: one download of orbital elements, then positions are computed locally
+  sats.loadFleet().then((fleet) => {
+    app.fleet = fleet;
+    hud.setSatCount(fleet.length);
+    const tick = () => {
+      if (document.hidden || !app.satsOn || !globe.anchor.visible || app.surface) return;
+      const now = new Date();
+      globe.setSats(fleet.map((s) => { const p = sats.locate(s, now); return p && { ...p, color: s.group.color, label: s.note ? s.name.replace(/ \(.*/, '') : null }; }));
+      if (app.state === 'probe' && app.probe?.sat) showSat();
+    };
+    tick(); setInterval(tick, 500);
+  }).catch(() => hud.setSatCount(0));
   setInterval(() => { globe.updateSun(); updateVitals(); }, 60e3);
 }
 
@@ -166,6 +180,8 @@ function begin() {
   audio.play(UI_SFX.begin);
   globe.showBeacons(true);
   globe.showEvents(true);
+  let satsPref = '1'; try { satsPref = localStorage.getItem('earthxr:sats') ?? '1'; } catch { /* blocked */ }
+  setSats(satsPref === '1');
   setLayer(app.layer);
   setState('explore');
 }
@@ -435,6 +451,7 @@ function handlePick(ray) {
     if (!hit) return;
     if (hit.type === 'story') openStory(hit.id);
     else if (hit.type === 'iss') openIss();
+    else if (hit.type === 'sat') openSat(hit.index);
     else if (hit.type === 'earth') openProbe(hit);
   }
 }
@@ -542,7 +559,7 @@ function closePanel(silent) {
     }
     if (app.prevLayer && app.prevLayer !== app.layer) setLayer(app.prevLayer);
   }
-  globe.setProbe(null);
+  globe.setProbe(null); globe.setSatTrack(null);
   app.view = null;
   setState('explore');
 }
@@ -557,6 +574,37 @@ function openProbe(hit) {
   app.metrics = null;
   showProbe();
   loadMetrics(() => live.probe(hit.lat, hit.lon));
+}
+function setSats(on) {
+  app.satsOn = on;
+  globe.showSats(on && app.state !== 'placed');
+  hud.setSats(on);
+  try { localStorage.setItem('earthxr:sats', on ? '1' : '0'); } catch { /* blocked */ }
+}
+function openSat(index) {
+  const s = app.fleet?.[index];
+  if (!s || app.state === 'story') return;
+  audio.play(UI_SFX.next, 0.4);
+  app.probe = { sat: s }; globe.setProbe(null);
+  globe.setSatTrack(sats.track(s), s.group.color);
+  hud.setMinimised(false); setState('probe'); app.metricsToken++;
+  showSat();
+}
+function showSat() {
+  const s = app.probe.sat; const f = sats.locate(s);
+  if (!f) return;
+  const high = f.altitude > 20000;
+  app.view = {
+    kicker: `${s.group.label} · live position`, color: s.group.color, title: s.name,
+    tiles: [
+      { label: 'Altitude', value: Math.round(f.altitude).toLocaleString('en-US'), unit: 'km', note: high ? 'geostationary: it stays over one spot' : `one orbit every ${Math.round(s.periodMin)} minutes` },
+      { label: 'Speed', value: Math.round(f.speed).toLocaleString('en-US'), unit: 'km/h', note: 'relative to the centre of the Earth' },
+      { label: 'Over', value: `${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? 'N' : 'S'}`, unit: `${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? 'E' : 'W'}`, note: 'the line shows its next orbit' },
+    ],
+    meta: sats.usingSnapshot() ? 'Position computed from stored orbital elements (the live feed is unreachable), so it is approximate.' : '<b>LIVE</b> · computed from CelesTrak orbital elements',
+    text: s.note ?? (s.group.id === 'weather' ? 'One of the satellites that watch the atmosphere for weather forecasts and climate records.' : 'One of the satellites that image and measure the land, oceans and ice from orbit.'),
+  };
+  hud.renderPanel(app.view); spatial?.markDirty();
 }
 function openIss() {
   if (app.state === 'story' || !app.iss) return;
@@ -580,7 +628,7 @@ function showIss() {
   hud.renderPanel(app.view); spatial?.markDirty();
 }
 function showProbe(metrics) {
-  if (app.probe?.iss) return;
+  if (app.probe?.iss || app.probe?.sat) return;
   if (metrics !== undefined) app.metrics = metrics;
   const { lat, lon } = app.probe; const m = app.metrics;
   const near = app.events.filter((e) => Math.abs(e.lat - lat) < 6 && Math.abs(e.lon - lon) < 6).slice(0, 2);
@@ -595,6 +643,6 @@ function showProbe(metrics) {
 }
 
 // debugging / automation hooks
-window.earthar = { app, stage, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
+window.earthar = { app, stage, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
 
 boot().catch((e) => { console.error(e); hud.setBoot(1, 'Could not load the planet — please reload'); });

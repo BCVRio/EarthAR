@@ -11,7 +11,7 @@ import { PROFILE } from '../profile.js';
 const P_VERT = /* glsl */ `
   attribute vec4 seed;
   uniform float uTime, uSpeed, uTop, uArea, uSway, uSize, uView;
-  uniform int uMode;       // 0 fall, 1 rise, 2 drift
+  uniform int uMode;       // 0 fall, 1 rise, 2 drift, 3 swarm
   uniform vec3 uOrigin;
   varying float vA;
   void main() {
@@ -22,8 +22,16 @@ const P_VERT = /* glsl */ `
     } else if (uMode == 1) {
       p = vec3((seed.x - 0.5) * uArea * (0.35 + t), uTop * t, (seed.y - 0.5) * uArea * (0.35 + t));
       p.x += sin(t * 8.0 + seed.z * 30.0) * uSway;
-    } else {
+    } else if (uMode == 2) {
       p = vec3((t - 0.5) * uArea * 1.5, seed.y * seed.y * uTop + sin(t * 12.0 + seed.x * 30.0) * uSway, (seed.x - 0.5) * uArea);
+    } else {
+      // swarm: every particle wanders its own looping path around the origin
+      float w = uTime * uSpeed * (0.6 + seed.z);
+      float r = uArea * (0.25 + 0.75 * seed.w);
+      p = vec3(sin(w * 1.3 + seed.x * 6.283) * r + sin(w * 3.1 + seed.y * 9.0) * uSway,
+               uTop * (0.3 + 0.7 * abs(sin(w * 0.9 + seed.y * 6.283))),
+               cos(w * 1.1 + seed.z * 6.283) * r + cos(w * 2.7 + seed.x * 9.0) * uSway);
+      t = 0.5;
     }
     vA = sin(3.14159 * t);
     vec4 mv = modelViewMatrix * vec4(p + uOrigin, 1.0);
@@ -73,6 +81,59 @@ function turbine(h = 0.55) {
   g.add(tower, nacelle, rotor); g.userData.rotor = rotor;
   return g;
 }
+
+const W_VERT = /* glsl */ `varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const W_FRAG = /* glsl */ `
+  uniform float uTime, uOpacity; uniform vec3 uColor;
+  varying vec2 vP;
+  void main() {
+    float r = length(vP);
+    float ripple = sin(vP.x * 38.0 + uTime * 1.6) * sin(vP.y * 31.0 - uTime * 1.2) * 0.5 + 0.5;
+    vec3 col = uColor * (0.82 + 0.3 * ripple) + vec3(0.25) * pow(ripple, 6.0);
+    float a = uOpacity * (1.0 - smoothstep(0.9, 1.0, r));
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(col, a);
+    #include <colorspace_fragment>
+  }`;
+/** A rippling sheet of water whose height the story's timeline can drive (unit radius). */
+function water(color, opacity = 0.78) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: opacity }, uColor: { value: new THREE.Color(color) } },
+    vertexShader: W_VERT, fragmentShader: W_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  }));
+  m.userData.isWater = true;
+  return m;
+}
+/** A simple young tree that can be grown by scaling it up from the ground. */
+function sapling(h, leaf = '#3f9b3a') {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.035, h * 0.06, h * 0.5, 6).translate(0, h * 0.25, 0), new THREE.MeshStandardMaterial({ color: '#6b4a2f', roughness: 0.9 }));
+  const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(h * 0.34, 0).translate(0, h * 0.72, 0), new THREE.MeshStandardMaterial({ color: leaf, roughness: 0.8, flatShading: true }));
+  crown.scale.y = 0.8;
+  g.add(trunk, crown); g.scale.setScalar(0.0001);
+  return g;
+}
+/** A rotating spiral storm built from soft cloud sprites, with a clear eye. */
+function storm(tex) {
+  const g = new THREE.Group();
+  const mat = new THREE.SpriteMaterial({ map: tex, color: '#e9eef2', transparent: true, opacity: 0.5, depthWrite: false });
+  for (let arm = 0; arm < 3; arm++) {
+    for (let i = 0; i < 26; i++) {
+      const k = i / 26; const a = arm * 2.094 + k * 5.2; const r = 0.07 + k * 0.5;
+      const sp = new THREE.Sprite(mat); sp.position.set(Math.cos(a) * r, (Math.random() - 0.5) * 0.03, Math.sin(a) * r);
+      sp.scale.setScalar(0.1 + k * 0.16); g.add(sp);
+    }
+  }
+  return g;
+}
+function softTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const grd = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(0.6, 'rgba(255,255,255,0.35)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = grd; x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const ramp = (x, a, b) => THREE.MathUtils.smoothstep(x, a, b);
 
 function bird(color, span = 0.09) {
   const g = new THREE.Group();
@@ -152,7 +213,7 @@ function hookMaterials(model, { sway = 0, bleach = false }) {
  * @returns {{ update(dt:number, viewportHeight:number): void }}
  */
 export function attachFx(id, holder, model) {
-  const parts = []; const birds = []; const swimmers = []; const spinners = []; let time = Math.random() * 10; let shared = null;
+  const parts = []; const birds = []; const swimmers = []; const spinners = []; const tick = []; let time = Math.random() * 10; let shared = null;
   const add = (p) => { holder.add(p); parts.push(p); return p; };
   let motion = () => {};
 
@@ -200,8 +261,174 @@ export function attachFx(id, holder, model) {
     add(particles({ count: 40, mode: 1, color: '#fff3b0', size: 0.01, speed: 0.12, top: 0.5, area: 0.8, sway: 0.01, opacity: 0.6, additive: true })); // glints of light
   }
 
+  // ----- the longer, staged sequences. `c` below is the position in the story's loop, 0 to 1.
+  const loop = (T) => (time % T) / T;
+  if (id === 'glacier') {
+    const lake = add(water('#58c7d6', 0.7)); lake.scale.setScalar(0.3); lake.position.set(0.05, 0, 0.33);
+    const melt = add(particles({ count: 140, mode: 2, color: '#d6f4fb', size: 0.012, speed: 0.22, top: 0.03, area: 0.34, sway: 0.006, opacity: 0.85, origin: [0.05, 0.03, 0.2] }));
+    const calve = add(particles({ count: 60, mode: 0, color: '#ffffff', size: 0.02, speed: 0.5, top: 0.22, area: 0.22, sway: 0.01, origin: [0.02, 0.02, 0.12] }));
+    add(particles({ count: 120, mode: 0, color: '#ffffff', size: 0.009, speed: 0.07, top: 0.95, area: 1.2, sway: 0.03, opacity: 0.8 }));
+    const mist = add(particles({ count: 50, mode: 1, color: '#e8f6fa', size: 0.08, speed: 0.04, top: 0.3, area: 0.3, sway: 0.03, opacity: 0.22, origin: [0.05, 0.02, 0.3] }));
+    tick.push(() => {
+      const c = loop(40);
+      // summer builds: meltwater runs harder, ice breaks away, the lake fills; then it freezes back
+      const summer = ramp(c, 0.1, 0.5) * (1 - ramp(c, 0.8, 0.98));
+      melt.material.uniforms.uOpacity.value = 0.2 + 0.7 * summer;
+      calve.material.uniforms.uOpacity.value = ramp(c, 0.35, 0.5) * (1 - ramp(c, 0.7, 0.85));
+      mist.material.uniforms.uOpacity.value = 0.08 + 0.2 * summer;
+      lake.position.y = 0.006 + 0.035 * summer; lake.scale.setScalar(0.24 + 0.14 * summer);
+    });
+  } else if (id === 'aral') {
+    const sea = add(water('#3f8fb0', 0.82)); sea.scale.setScalar(0.62);
+    const dust = add(particles({ count: 260, mode: 2, color: '#e6d3a8', size: 0.022, speed: 0.16, top: 0.4, area: 1.6, sway: 0.03, opacity: 0 }));
+    const salt = add(particles({ count: 70, mode: 1, color: '#fbf6e6', size: 0.03, speed: 0.08, top: 0.5, area: 0.9, sway: 0.05, opacity: 0 }));
+    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.12, bird('#f4f4f0', 0.06))), r: 0.4 + i * 0.1, h: 0.55 + i * 0.07, w: 0.5 - i * 0.1, ph: i * 2.4, fade: true });
+    tick.push(() => {
+      const c = loop(38);
+      // a living sea; the water drains away; the dust storms come; then, slowly, water returns
+      const full = (1 - ramp(c, 0.12, 0.5)) + ramp(c, 0.86, 1.0);
+      sea.position.y = -0.03 + 0.085 * full; sea.scale.setScalar(0.2 + 0.45 * full);
+      sea.material.uniforms.uOpacity.value = 0.82 * ramp(full, 0.0, 0.15);
+      const storms = ramp(c, 0.48, 0.62) * (1 - ramp(c, 0.8, 0.9));
+      dust.material.uniforms.uOpacity.value = 0.65 * storms; salt.material.uniforms.uOpacity.value = 0.3 * storms;
+      for (const b of birds) b.m.visible = full > 0.6;
+    });
+  } else if (id === 'permafrost') {
+    const pool = add(water('#5b6f6a', 0.7)); pool.scale.setScalar(0.2); pool.position.set(0, 0.012, 0.12);
+    const gas = add(particles({ count: 110, mode: 1, color: '#d9f2e4', size: 0.012, speed: 0.2, top: 0.5, area: 0.28, sway: 0.02, opacity: 0.7, additive: true, origin: [0, 0.02, 0.12] }));
+    const slump = add(particles({ count: 90, mode: 0, color: '#5a4636', size: 0.018, speed: 0.45, top: 0.3, area: 0.5, sway: 0.01, opacity: 0, origin: [0, 0.04, -0.12] }));
+    add(particles({ count: 60, mode: 1, color: '#ffffff', size: 0.06, speed: 0.04, top: 0.35, area: 0.5, sway: 0.03, opacity: 0.16 }));
+    tick.push(() => {
+      const c = loop(32);
+      // warm spells: the cliff slumps, the thaw pool spreads and the ground gives up its gas
+      const thaw = ramp(c, 0.15, 0.55) * (1 - ramp(c, 0.85, 1.0));
+      slump.material.uniforms.uOpacity.value = 0.9 * ramp(c, 0.3, 0.42) * (1 - ramp(c, 0.6, 0.72));
+      gas.material.uniforms.uOpacity.value = 0.15 + 0.7 * thaw;
+      pool.scale.setScalar(0.12 + 0.16 * thaw);
+      model.position.y = model.userData.baseY - 0.012 * thaw; model.rotation.z = 0.02 * thaw;
+    });
+  } else if (id === 'fish') {
+    const sea = add(water('#2d7fa6', 0.6)); sea.scale.setScalar(0.95); sea.position.y = 0.012;
+    const boat = add(actor('trawler', 0.3)); const shoal = [];
+    for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.5 + (i % 4) * 0.05, h: 0.03, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.2 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
+    const wake = add(particles({ count: 60, mode: 3, color: '#ffffff', size: 0.012, speed: 0.6, top: 0.01, area: 0.05, sway: 0.01, opacity: 0.7 }));
+    tick.push(() => {
+      const c = loop(42); const a = time * 0.32;
+      boat.position.set(Math.cos(a) * 0.66, 0.02 + Math.sin(time * 1.4) * 0.004, Math.sin(a) * 0.66);
+      boat.rotation.set(Math.sin(time * 1.1) * 0.03, -a + Math.PI, Math.sin(time * 0.9) * 0.04);
+      wake.material.uniforms.uOrigin.value.copy(boat.position);
+      // the shoal thins out, one fish after another, as the trawler keeps circling; a closed season lets it return
+      const left = 1 - ramp(c, 0.08, 0.6) + ramp(c, 0.82, 1.0);
+      shoal.forEach((f, i) => {
+        const fa = time * f.w * 0.5 + f.ph; const alive = ramp(left * shoal.length, i, i + 1);
+        f.m.position.set(Math.cos(fa) * f.r, f.h + Math.sin(fa * 2.0 + i) * 0.01, Math.sin(fa) * f.r);
+        f.m.rotation.set(0, -fa + Math.sin(time * 9 + i) * 0.2, 0);
+        f.m.scale.setScalar(Math.max(0.0001, alive));
+      });
+    });
+  } else if (id === 'storms') {
+    const cloud = add(storm(softTexture())); cloud.position.y = 0.85;
+    const rain = add(particles({ count: 420, mode: 0, color: '#bcd9ee', size: 0.008, speed: 1.1, top: 0.85, area: 1.2, sway: 0.004, opacity: 0 }));
+    const surge = add(water('#4b6f78', 0.8)); surge.scale.setScalar(0.72);
+    const debris = add(particles({ count: 80, mode: 2, color: '#8a7a66', size: 0.014, speed: 0.5, top: 0.3, area: 1.4, sway: 0.03, opacity: 0 }));
+    const flash = new THREE.PointLight('#cfe6ff', 0, 3); flash.position.set(0, 0.7, 0); add(flash);
+    tick.push(() => {
+      const c = loop(40);
+      // the storm gathers and spins up, makes landfall, the water comes over the walls, then it drains away
+      const power = ramp(c, 0.05, 0.4) * (1 - ramp(c, 0.72, 0.95));
+      cloud.rotation.y = -time * (0.25 + 0.9 * power); cloud.scale.setScalar(0.35 + 0.75 * power);
+      for (const sp of cloud.children) sp.material.opacity = 0.12 + 0.5 * power;
+      rain.material.uniforms.uOpacity.value = 0.8 * ramp(power, 0.35, 0.8);
+      debris.material.uniforms.uOpacity.value = 0.7 * ramp(power, 0.6, 0.95);
+      const flood = ramp(c, 0.42, 0.62) * (1 - ramp(c, 0.8, 0.98));
+      surge.position.y = -0.01 + 0.07 * flood; surge.material.uniforms.uOpacity.value = 0.8 * ramp(flood, 0.02, 0.2);
+      flash.intensity = power > 0.6 && Math.sin(time * 37) * Math.sin(time * 13.7) > 0.86 ? 6 : 0;
+    });
+  } else if (id === 'rivers') {
+    const lake = add(water('#2f7f9e', 0.86)); lake.scale.setScalar(0.52);
+    const flow = add(particles({ count: 90, mode: 2, color: '#e6f6fb', size: 0.012, speed: 0.3, top: 0.02, area: 0.4, sway: 0.006, opacity: 0.8, origin: [0, 0.03, 0.34] }));
+    const haze = add(particles({ count: 60, mode: 1, color: '#f1e3c8', size: 0.05, speed: 0.05, top: 0.5, area: 0.9, sway: 0.03, opacity: 0.12 }));
+    tick.push(() => {
+      const c = loop(40);
+      // year after year of drought: the reservoir sinks down its canyon walls, then a wet winter brings some of it back
+      const level = 1 - ramp(c, 0.06, 0.6) + ramp(c, 0.84, 1.0);
+      lake.position.y = 0.05 + 0.2 * level;
+      flow.material.uniforms.uOpacity.value = 0.15 + 0.7 * level;
+      haze.material.uniforms.uOpacity.value = 0.06 + 0.16 * (1 - level);
+    });
+  } else if (id === 'fashion') {
+    for (const [col, ox, oz] of [['#e2475a', -0.15, 0.05], ['#3d7be0', 0.12, -0.1], ['#f2c53d', 0.02, 0.18], ['#45b06b', -0.2, -0.18]]) {
+      add(particles({ count: 46, mode: 0, color: col, size: 0.02, speed: 0.22, top: 0.7, area: 0.34, sway: 0.03, origin: [ox, 0.03, oz] }));
+    }
+    add(particles({ count: 170, mode: 2, color: '#e3c690', size: 0.014, speed: 0.1, top: 0.3, area: 1.5, sway: 0.02, opacity: 0.5 }));
+    const truck = add(actor('truck', 0.2));
+    tick.push(() => {
+      // a truck arrives, tips its load and leaves, again and again
+      const c = loop(18); const a = -1.2 + ramp(c, 0.0, 0.4) * 1.9 - ramp(c, 0.62, 1.0) * 1.9;
+      truck.position.set(Math.cos(a) * 0.6, 0.012, Math.sin(a) * 0.6);
+      truck.rotation.y = -a + (c > 0.5 ? 0 : Math.PI) + Math.PI / 2;
+    });
+  } else if (id === 'greenwall') {
+    const trees = [];
+    for (let i = 0; i < 64; i++) {
+      const u = i / 64; const row = i % 4; const a = -1.3 + u * 2.6;
+      const t = add(sapling(0.11 + (i % 5) * 0.012, i % 3 ? '#4a9a3c' : '#6fae45'));
+      t.position.set(Math.sin(a) * (0.36 + row * 0.055), 0.004, -0.1 + Math.cos(a) * (0.3 + row * 0.05) - 0.2);
+      trees.push({ m: t, at: 0.08 + u * 0.5 + row * 0.02 });
+    }
+    const green = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.58, 48, 1, -1.5 + Math.PI / 2, 3.0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#5a9a45', transparent: true, opacity: 0, depthWrite: false }));
+    green.position.set(0, 0.006, -0.3); add(green);
+    const rain = add(particles({ count: 220, mode: 0, color: '#9ccfee', size: 0.008, speed: 0.9, top: 0.8, area: 1.1, sway: 0.004, opacity: 0 }));
+    const dust = add(particles({ count: 150, mode: 2, color: '#e3c690', size: 0.014, speed: 0.12, top: 0.3, area: 1.5, sway: 0.02, opacity: 0.6 }));
+    for (let i = 0; i < 4; i++) birds.push({ m: add(bird(i % 2 ? '#2f6fb0' : '#e0b030', 0.035)), r: 0.3 + i * 0.07, h: 0.32 + i * 0.05, w: 0.7 - i * 0.08, ph: i * 1.7, fade: true });
+    tick.push(() => {
+      const c = loop(46);
+      // dry, dusty ground; the rains come; the trees go in one by one along the wall; green spreads and the birds return
+      const reset = 1 - ramp(c, 0.93, 1.0);
+      rain.material.uniforms.uOpacity.value = 0.75 * ramp(c, 0.04, 0.1) * (1 - ramp(c, 0.2, 0.28));
+      for (const t of trees) t.m.scale.setScalar(Math.max(0.0001, ramp(c, t.at, t.at + 0.12) * reset));
+      const grown = ramp(c, 0.2, 0.7) * reset;
+      green.material.opacity = 0.5 * grown; dust.material.uniforms.uOpacity.value = 0.6 * (1 - 0.85 * grown);
+      for (const b of birds) b.m.visible = grown > 0.75;
+    });
+  } else if (id === 'wolves') {
+    const pack = [];
+    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.11 - i * 0.006)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
+    const river = add(particles({ count: 150, mode: 2, color: '#d9f1fa', size: 0.012, speed: 0.2, top: 0.012, area: 0.9, sway: 0.008, opacity: 0.8, origin: [0, 0.02, 0.12] }));
+    const willows = [];
+    for (let i = 0; i < 26; i++) { const x = -0.45 + (i / 26) * 0.9; const t = add(sapling(0.08 + (i % 4) * 0.012, '#7fae4a')); t.position.set(x, 0.004, 0.2 + ((i % 3) - 1) * 0.045 + Math.sin(x * 6) * 0.03); willows.push({ m: t, at: 0.22 + (i % 7) * 0.05 }); }
+    for (let i = 0; i < 4; i++) birds.push({ m: add(bird(i % 2 ? '#3a78c0' : '#d98a2a', 0.03)), r: 0.25 + i * 0.07, h: 0.3 + i * 0.05, w: 0.8 - i * 0.1, ph: i * 1.9, fade: true });
+    void river;
+    tick.push(() => {
+      const c = loop(42);
+      // the pack runs the valley; with the elk kept moving, the willows come back along the river, and then the birds
+      pack.forEach((w) => {
+        const a = time * 0.42 - w.lag; const rx = 0.58 + w.side, rz = 0.42 + w.side;
+        w.m.position.set(Math.cos(a) * rx, 0.012 + Math.abs(Math.sin(time * 7 - w.lag * 9)) * 0.012, Math.sin(a) * rz);
+        w.m.rotation.set(Math.sin(time * 7 - w.lag * 9) * 0.14, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), 0);
+      });
+      const reset = 1 - ramp(c, 0.94, 1.0);
+      for (const t of willows) t.m.scale.setScalar(Math.max(0.0001, ramp(c, t.at, t.at + 0.16) * reset));
+      for (const b of birds) b.m.visible = c > 0.62 && c < 0.94;
+    });
+  } else if (id === 'bees') {
+    const hives = [[-0.3, 0.3], [0.28, 0.32], [0, -0.3]];
+    const swarms = hives.map(([x, z]) => add(particles({ count: 150, mode: 3, color: '#ffd23a', size: 0.008, speed: 1.2, top: 0.22, area: 0.3, sway: 0.03, opacity: 1, origin: [x, 0.02, z] })));
+    add(particles({ count: 130, mode: 0, color: '#ffd9e6', size: 0.011, speed: 0.07, top: 0.5, area: 1.1, sway: 0.05, opacity: 0.9 }));
+    for (let i = 0; i < 5; i++) birds.push({ m: add(bird(['#f08a1d', '#ffffff', '#f5d442', '#5aa0e0', '#f08a1d'][i], 0.022)), r: 0.18 + i * 0.07, h: 0.14 + i * 0.03, w: 0.9 - i * 0.1, ph: i * 1.3, flutter: true });
+    tick.push(() => {
+      const c = loop(34);
+      // the orchard hums; then the hives fall quiet; then, with flowers and care, the bees build back
+      const health = 1 - ramp(c, 0.3, 0.5) * 0.85 + ramp(c, 0.72, 0.95) * 0.85;
+      swarms.forEach((sw, i) => { sw.material.uniforms.uOpacity.value = Math.max(0.08, health - (i === 1 ? 0.15 : 0) * (1 - health)); sw.material.uniforms.uSize.value = 0.008; });
+    });
+  }
+
   return {
     update(dt, viewH) {
+      for (const fn of tick) fn();
+      for (const p of parts) if (p.userData?.isWater) p.material.uniforms.uTime.value = time;
       for (const sp of spinners) sp.userData.rotor.rotation.z = -(time * 1.6 + sp.userData.ph);
       time += dt;
       for (const p of parts) if (p.isPoints) { p.material.uniforms.uTime.value = time; p.material.uniforms.uView.value = viewH; }
@@ -210,11 +437,13 @@ export function attachFx(id, holder, model) {
       for (const b of birds) {
         const a = time * b.w + b.ph;
         b.m.position.set(Math.cos(a) * b.r, b.h + Math.sin(a * 0.7) * 0.03, Math.sin(a) * b.r);
+        if (b.around) b.m.position.add(b.around.position);  // circling something that is itself moving
+        if (b.flutter) b.m.position.y += Math.sin(time * 6 + b.ph) * 0.02;
         b.m.rotation.set(0, -a, 0);                 // models face +Z: point along the direction of travel
         b.m.rotateZ(-0.3);                          // bank into the turn
         b.m.rotateX(Math.sin(time * 0.9 + b.ph) * 0.06);
         const proc = b.m.children[0];
-        if (proc?.userData.l && proc.visible) { const flap = Math.sin(time * 5 + b.ph) * 0.55; proc.userData.l.rotation.z = flap; proc.userData.r.rotation.z = flap; proc.rotation.y = Math.PI; }
+        if (proc?.userData.l && proc.visible) { const flap = Math.sin(time * (b.flutter ? 16 : 5) + b.ph) * (b.flutter ? 0.9 : 0.55); proc.userData.l.rotation.z = flap; proc.userData.r.rotation.z = flap; proc.rotation.y = Math.PI; }
       }
       for (const f of swimmers) {
         const a = time * f.w + f.ph; const dir = Math.sign(f.w);

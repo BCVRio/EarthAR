@@ -15,6 +15,7 @@ import { attachFx } from './fx.js';
 
 const DEG = Math.PI / 180;
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
+const _labelBase = new THREE.Vector3(0.31, 0.31 * 96 / 512, 1); // half-size label sprite
 // The recovered model's continents are rotated relative to a standard sphere
 // mapping; this aligns real imagery with the diorama / marker positions.
 const LON_SHIFT = 60 * DEG;
@@ -154,6 +155,7 @@ export class Globe {
     this._buildEvents();
     this._buildProbe();
     this._buildIss();
+    this._buildSats();
     this.updateSun();
   }
 
@@ -273,16 +275,19 @@ export class Globe {
       const ringGeo = new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2);
       const base = add(ringGeo, { opacity: 0.9 }); base.scale.setScalar(0.05);
       const pulse = add(ringGeo, { opacity: 0.6 });
-      const beam = add(new THREE.CylinderGeometry(0.004, 0.012, 0.3, 12, 1, true).translate(0, 0.15, 0), { map: beamTex, opacity: 0.85 });
+      // beacons that stand close together get taller masts in turn, so their labels do not sit on top of each other
+      const near = STORIES.slice(0, STORIES.indexOf(s)).filter((o) => this.markerDirs[o.id].angleTo(dir) < 0.34).length;
+      const lift = near * 0.17;
+      const beam = add(new THREE.CylinderGeometry(0.004, 0.012, 0.3 + lift, 12, 1, true).translate(0, 0.15 + lift / 2, 0), { map: beamTex, opacity: 0.85 });
       const gem = add(new THREE.OctahedronGeometry(0.03, 0), { opacity: 0.95, blending: THREE.NormalBlending });
-      gem.position.y = 0.33;
+      gem.position.y = 0.33 + lift;
       const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.046, 0)), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
-      wire.position.y = 0.33; g.add(wire);
-      const label = labelSprite(s.short, s.color); label.position.y = 0.47; g.add(label);
+      wire.position.y = 0.33 + lift; g.add(wire);
+      const label = labelSprite(s.short, s.color); label.position.y = 0.47 + lift; label.scale.multiplyScalar(0.8); g.add(label);
       const hit = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), new THREE.MeshBasicMaterial({ visible: false }));
-      hit.position.y = 0.22; hit.userData.pick = { type: 'story', id: s.id }; g.add(hit);
+      hit.position.y = 0.22 + lift / 2; hit.userData.pick = { type: 'story', id: s.id }; g.add(hit);
       this.pickables.push(hit);
-      g.userData = { pulse, gem, wire, beam, label, phase: Math.random() };
+      g.userData = { pulse, gem, wire, beam, label, lift, phase: Math.random() };
       g.scale.setScalar(0.0001);
       this.beacons.add(g);
       this.stories.get(s.id).beacon = g;
@@ -347,6 +352,48 @@ export class Globe {
     const to = dirFromLatLon(fix.lat, fix.lon).multiplyScalar(r);
     if (!this.iss.visible) { this.iss.position.copy(to); this._issTo.copy(to); this._issFrom.copy(to); this.iss.visible = true; }
     else { this._issFrom.copy(this.iss.position); this._issTo.copy(to); this._issT = 0; this._issDur = seconds; }
+  }
+
+  _buildSats() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute([], 3));
+    this.satMat = new THREE.PointsMaterial({ size: 0.022, map: glowTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+    this.satPoints = new THREE.Points(geo, this.satMat);
+    this.satPoints.frustumCulled = false; this.satPoints.visible = false;
+    this.satPoints.userData.pick = { type: 'sat' };
+    this.satLabels = new THREE.Group(); this.satLabels.visible = false;
+    this.satTrack = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 }));
+    this.satTrack.frustumCulled = false; this.satTrack.visible = false;
+    this.spin.add(this.satPoints, this.satLabels, this.satTrack);
+    this.satLabelFor = new Map();
+  }
+  /** fixes: [{ lat, lon, altitude, color, label? }] in fleet order (null entries are skipped but keep their index). */
+  setSats(fixes) {
+    const n = fixes.length; const pos = new Float32Array(n * 3); const col = new Float32Array(n * 3);
+    const c = new THREE.Color(); const v = new THREE.Vector3();
+    fixes.forEach((f, i) => {
+      if (!f) { pos[i * 3 + 1] = 1e6; return; } // parked far away: never drawn or picked
+      dirFromLatLon(f.lat, f.lon, v).multiplyScalar(1 + f.altitude / 6371);
+      pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
+      c.set(f.label ? '#ffffff' : f.color); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      if (f.label) {
+        let l = this.satLabelFor.get(i);
+        if (!l) { l = labelSprite(f.label, f.color); l.scale.multiplyScalar(0.5); l.center.set(0.5, -0.4); this.satLabelFor.set(i, l); this.satLabels.add(l); }
+        l.position.copy(v);
+      }
+    });
+    const g = this.satPoints.geometry;
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  showSats(on) { this.satPoints.visible = this.satLabels.visible = on; if (!on) this.satTrack.visible = false; }
+  /** Draw where a satellite will fly during its next orbit (or clear it with null). */
+  setSatTrack(points, color = '#ffffff') {
+    if (!points?.length) { this.satTrack.visible = false; return; }
+    const v = new THREE.Vector3();
+    this.satTrack.geometry.dispose();
+    this.satTrack.geometry = new THREE.BufferGeometry().setFromPoints(points.map((p) => dirFromLatLon(p.lat, p.lon, v).multiplyScalar(1 + p.altitude / 6371).clone()));
+    this.satTrack.material.color.set(color); this.satTrack.visible = this.satPoints.visible;
   }
 
   // ---------------------------------------------------------------- state
@@ -516,12 +563,15 @@ export class Globe {
     const targets = [];
     if (beacons && this.beaconsShown > 0.5) targets.push(...this.pickables);
     if (beacons && this.iss.visible) targets.push(this.issHit);
+    if (beacons && this.satPoints.visible) { raycaster.params.Points.threshold = 0.03 * this.radius * Math.max(this.markerScale ?? 1, 0.3); targets.push(this.satPoints); }
     if (earth) targets.push(this.earth);
     const hits = raycaster.intersectObjects(targets, false);
     if (!hits.length) return null;
     const earthHit = hits.find((h) => h.object === this.earth);
-    const beaconHit = hits.find((h) => h.object !== this.earth);
+    const satHit = hits.find((h) => h.object === this.satPoints);
+    const beaconHit = hits.find((h) => h.object !== this.earth && h.object !== this.satPoints);
     if (beaconHit && (!earthHit || beaconHit.distance < earthHit.distance + 0.06 * this.radius * (this.markerScale ?? 1))) return beaconHit.object.userData.pick;
+    if (satHit && (!earthHit || satHit.distance < earthHit.distance)) return { type: 'sat', index: satHit.index };
     if (earthHit) {
       const dir = this.spin.worldToLocal(earthHit.point.clone()).normalize();
       return { type: 'earth', dir, ...latLonFromDir(dir) };
@@ -571,7 +621,7 @@ export class Globe {
       const t = (this.time * 0.45 + d.phase) % 1;
       d.pulse.scale.setScalar(0.05 + t * 0.14); d.pulse.material.opacity = 0.7 * (1 - t);
       d.gem.rotation.y = d.wire.rotation.y = this.time * 1.2 + d.phase * 6;
-      d.gem.position.y = d.wire.position.y = 0.33 + Math.sin(this.time * 1.6 + d.phase * 6) * 0.012;
+      d.gem.position.y = d.wire.position.y = 0.33 + d.lift + Math.sin(this.time * 1.6 + d.phase * 6) * 0.012;
     }
     this.eventMat.size = (0.042 + 0.012 * Math.sin(this.time * 3)) * Math.max(ms, 0.06);
     this.probePin.scale.setScalar(ms);
@@ -579,6 +629,8 @@ export class Globe {
       const t = (this.time * 0.8) % 1; const p = this.probePin.userData.pulse;
       p.scale.setScalar(0.035 + t * 0.11); p.material.opacity = 0.8 * (1 - t);
     }
+    this.satMat.size = 0.022 * Math.max(ms, 0.2);
+    for (const l of this.satLabels.children) l.scale.setScalar(1).multiply(_labelBase).multiplyScalar(Math.max(ms, 0.3));
     if (this.iss.visible) {
       if (this._issT < 1) { this._issT = Math.min(1, this._issT + dt / this._issDur); this.iss.position.lerpVectors(this._issFrom, this._issTo, this._issT).setLength(this._issTo.length()); }
       this.iss.lookAt(this.spin.localToWorld(new THREE.Vector3())); // keep it level with the surface below
