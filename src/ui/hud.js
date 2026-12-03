@@ -126,12 +126,11 @@ export class Hud {
     this.el.vitals.innerHTML = parts.join('');
   }
 
-  /** view: { kicker, title, color, tiles, loading, meta, footnote, text, page, pages, links } */
+  /** view: { kicker, title, color, tiles, loading, meta, footnote, text, links } */
   renderPanel(v) {
     const tiles = v.loading
       ? Array.from({ length: 3 }, () => '<div class="tile skel"><p class="l">Live reading</p><p class="v">···</p><p class="n">contacting sensors</p></div>').join('')
       : (v.tiles || []).map((t) => `<div class="tile ${t.tone || ''}"><p class="l">${esc(t.label)}</p><p class="v">${esc(t.value)}<small>${esc(t.unit || '')}</small></p><p class="n">${esc(t.note || '')}</p></div>`).join('');
-    const pager = v.pages ? `<span class="pg">${v.page + 1} / ${v.pages}</span><button class="pill" data-act="prev" ${v.page === 0 ? 'disabled' : ''}>Back</button><button class="pill go" data-act="next">${v.page + 1 < v.pages ? 'Next' : 'Done'}</button>` : '<span class="pg"></span><button class="pill go" data-act="close">Done</button>';
     const links = v.links?.length ? `<div class="links">${v.links.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>` : '';
     this.el.panel.style.setProperty('--pc', v.color || 'var(--accent)');
     this.el.panel.innerHTML = `
@@ -142,9 +141,11 @@ export class Hud {
         <div class="tiles">${tiles}</div>
         ${v.meta ? `<p class="meta">${v.meta}</p>` : ''}
         ${v.text ? `<p class="story-text">${esc(v.text)}</p>` : ''}${links}
-      </div>
-      <div class="p-foot">${pager}</div>`;
-    this.el.panel.querySelector('.p-body').scrollTop = 0;
+      </div>`;
+    // re-rendering (live readings arriving) must not throw the reader back to the top of the same story
+    const body = this.el.panel.querySelector('.p-body');
+    if (this._panelKey === v.title) body.scrollTop = this._panelScroll ?? 0; else { this._panelKey = v.title; this._panelScroll = 0; }
+    body.addEventListener('scroll', () => { this._panelScroll = body.scrollTop; }, { passive: true });
   }
 }
 

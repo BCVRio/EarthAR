@@ -552,7 +552,8 @@ function openStory(id) {
   setState('story');
   app.metrics = null;
   showStory();
-  audio.voice(s.vo[0]);
+  // the whole story is read in one go; the headset panel, which cannot scroll, turns its page as the voice moves on
+  audio.voice(s.vo, (i) => { if (app.story === s && app.page !== i) { app.page = i; showStory(); } });
   loadMetrics(() => live.storyMetrics(s, app.events));
 }
 
@@ -564,7 +565,7 @@ function showStory(metrics) {
     kicker: `Story · ${s.fly?.place ?? s.geo.place}`, title: s.title, color: s.color,
     loading: !m, tiles: m?.tiles,
     meta: m ? (m.failed ? 'Live feed unavailable right now.' : `<b>LIVE</b> · ${fmtTime(m.time)} · ${m.source}${m.footnote ? `<br>${m.footnote}` : ''}`) : '',
-    text: s.pages[app.page], page: app.page, pages: s.pages.length, links: app.page === s.pages.length - 1 ? s.links : null,
+    text: s.pages.join('\n\n'), pageText: s.pages[app.page], links: s.links,
   };
   hud.renderPanel(app.view); spatial?.markDirty();
 }
@@ -580,20 +581,10 @@ async function loadMetrics(fn) {
   else if (app.state === 'probe') showProbe(m);
 }
 
-function setPage(p) {
-  const s = app.story;
-  app.page = p;
-  audio.voice(s.vo[p]);
-  showStory();
-}
-
 function panelAction(act) {
   if (app.state === 'probe') return closePanel();
   if (app.state !== 'story') return;
-  const s = app.story;
-  if (act === 'next') { if (app.page + 1 < s.pages.length) { audio.play(UI_SFX.next, 0.6); setPage(app.page + 1); } else closePanel(); }
-  else if (act === 'prev') { if (app.page > 0) { audio.play(UI_SFX.prev, 0.6); setPage(app.page - 1); } }
-  else if (act === 'close') closePanel();
+  if (act === 'close') closePanel();
 }
 
 function closePanel(silent) {
@@ -706,6 +697,6 @@ function showProbe(metrics) {
 }
 
 // debugging / automation hooks
-window.earthar = { app, stage, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
+window.earthar = { app, stage, audio, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
 
 boot().catch((e) => { console.error(e); hud.setBoot(1, 'Could not load the planet — please reload'); });

@@ -39,12 +39,20 @@ export class AudioManager {
     a.play().catch(() => this.shots.delete(a));
   }
 
-  voice(name) {
+  /** Play one narration clip, or a list of clips back to back as one continuous read. `onStep(i)` fires as each begins. */
+  voice(name, onStep) {
     this.vo.pause();
-    if (!name) return;
-    this.vo.src = src(name);
-    this.vo.currentTime = 0;
-    this.vo.play().catch(() => {});
+    this.vo.onended = null;
+    if (!name || !name.length) return;
+    const list = Array.isArray(name) ? name : [name];
+    const run = (i) => {
+      this.vo.src = src(list[i]);
+      this.vo.currentTime = 0;
+      this.vo.onended = i + 1 < list.length ? () => run(i + 1) : null; // the same element carries on, so no new tap is needed on phones
+      onStep?.(i);
+      this.vo.play().catch(() => {});
+    };
+    run(0);
   }
 
   ambience(name) {

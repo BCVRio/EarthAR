@@ -109,13 +109,8 @@ export class SpatialPanel {
         g.fillStyle = '#8eb2c4'; g.font = '17px system-ui'; g.fillText(`${t.unit || ''} ${t.note || ''}`.trim(), x + 14, y + 110, tw - 28);
       });
       y += 160;
-      if (v.text) { g.fillStyle = '#d6ebf3'; g.font = '23px system-ui'; g.textAlign = 'left'; this.wrap(v.text, 40, y + 10, W - 80, 31, 12); }
+      if (v.pageText ?? v.text) { g.fillStyle = '#d6ebf3'; g.font = '23px system-ui'; g.textAlign = 'left'; this.wrap(v.pageText ?? v.text, 40, y + 10, W - 80, 31, 12); }
       const by = H - 100;
-      if (v.pages) {
-        this.btn(40, by, 200, 70, 'Back', () => this.a.panel('prev'));
-        this.btn(252, by, 240, 70, v.page + 1 < v.pages ? 'Next' : 'Done', () => this.a.panel('next'), { on: true });
-        g.textAlign = 'left'; g.fillStyle = '#8eb2c4'; g.font = '500 20px "IBM Plex Mono", monospace'; g.fillText(`${v.page + 1} / ${v.pages}`, 512, by + 42);
-      }
       this.btn(W - 240, by, 200, 70, 'Close', () => this.a.panel('close'));
     }
     this.tex.needsUpdate = true;
