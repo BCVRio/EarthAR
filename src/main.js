@@ -91,7 +91,7 @@ async function boot() {
   bindPointer(document.querySelector('#touch'), {
     rotate: (dx, dy) => {
       if (!globe.anchor.visible) return;
-      if (app.surface) { panSurface(dx, dy); return; }
+      if (app.surface) { if (app.story) orbitSurface(dx * 0.006, dy * 0.005); else panSurface(dx, dy); return; } // in a story one finger looks around the scene
       const k = 0.006 * (stage.canZoom ? Math.max(0.03, stage.zoomFactor) : 1); // finer control when close
       if (stage.mode === 'viewer' && app.state !== 'story' && stage.zoom < 0.2) { globe.rotateBy(dx * k, 0, stage.viewCamera); stage.orbitViewer(0, dy * 0.004); }
       else globe.rotateBy(dx * k, dy * k, stage.viewCamera);
@@ -100,6 +100,19 @@ async function boot() {
     // on the globe in tracked AR it resizes the globe, because there you get closer by walking
     scale: (f) => (app.surface || stage.canZoom ? zoomBy(f) : setDiameter(globe.radius * 2 * f)),
     tap: (x, y) => handlePick(stage.rayFromScreen(x, y)),
+    // two fingers: twisting rolls the globe (with the drag, that reaches every orientation) or turns the ground;
+    // dragging them together turns the globe, slides the ground in a story, or tilts it elsewhere
+    twist: (a) => {
+      if (!globe.anchor.visible || app.flying) return;
+      if (app.surface) { orbitSurface(-a, 0); return; }
+      globe._qt = 1; globe.autoRotate = false; globe.spinVel.set(0, 0);
+      globe.spin.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(stage.viewCamera.getWorldDirection(new THREE.Vector3()), a));
+    },
+    drag2: (dx, dy) => {
+      if (!globe.anchor.visible || app.flying) return;
+      if (app.surface) { if (app.story) panSurface(dx, dy); else orbitSurface(0, dy * 0.005); return; }
+      globe.rotateBy(dx * 0.004, dy * 0.004, stage.viewCamera);
+    },
   });
   stage.on('xrselect', (ray) => { if (!spatial.handleSelect(ray)) handlePick(ray); });
   stage.on('grabrotate', (dx, dy) => globe.rotateBy(dx, dy, stage.viewCamera));
@@ -294,7 +307,7 @@ async function handOver(lat, lon) {
   // at true globe scale in the camera-framed views; a visible patch on the globe in a room
   const scale = stage.tracked ? globe.radius * 0.28 : (E_MAX * globe.radius) / EARTH_M;
   surface.setStyle(stage.tracked ? 'table' : 'horizon');
-  surface.setPose(t.pos, t.quat, scale);
+  surface.setPose(t.pos, t.quat, scale); app.lookTilt = 0;
   surface.open(lat, lon, E_MAX);
   app.surface = true; document.body.dataset.surface = '1';
   await tween(0.55, () => {});
@@ -351,6 +364,21 @@ async function _flyTo(lat, lon, E, dur = 3.4) {
   }
   surface.unlock();
   app.flying = false;
+}
+/** Turn the ground about its own centre (yaw) and tip it towards or away from the viewer (tilt), to look around a scene. */
+function orbitSurface(yaw, tilt) {
+  if (app.flying || !app.surface) return;
+  const root = surface.root; const cam = stage.viewCamera;
+  if (yaw) {
+    const normal = new THREE.Vector3().setFromMatrixColumn(root.matrixWorld, 1).normalize();
+    root.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(normal, yaw));
+  }
+  if (tilt) {
+    const t0 = app.lookTilt ?? 0; const t1 = THREE.MathUtils.clamp(t0 + tilt, -0.85, 0.6); app.lookTilt = t1;
+    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+    if (t1 !== t0) root.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(right, t1 - t0));
+  }
+  root.updateMatrixWorld(true);
 }
 function panSurface(dx, dy) {
   if (app.flying) return;
