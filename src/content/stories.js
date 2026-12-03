@@ -141,7 +141,7 @@ export const STORIES = [
     geo: { lat: 39.76, lon: -121.62, place: 'Paradise, California' },
     layer: 'fires',
     upgrade: { url: 'assets/dioramas/wildfire.glb', lite: 'assets/dioramas/wildfire-lite.glb', sink: 0.02 },
-    fly: { lat: 39.7596, lon: -121.6219, size: 420, place: 'Paradise, California' },
+    fly: { lat: 39.76722, lon: -121.6195, size: 210, place: 'Paradise, California' },
     pages: [
       'Fire is a natural part of many landscapes, and some forests even depend on it to renew themselves. But as the climate warms, hotter and drier conditions are making fire seasons longer and fires far more intense.\n\nIn November 2018, the Camp Fire swept through the town of Paradise in northern California. It destroyed most of the town in a single day and killed 85 people, making it the deadliest wildfire in the state’s history.',
       'Large fires also feed the problem that fuels them. Burning forests release the carbon they have stored for decades, and their smoke can travel across whole continents, harming the health of people far from the flames.\n\nThere is a great deal we can do. Careful forest management, controlled burning, building homes that resist fire, and above all cutting the emissions that are heating the planet, can all help communities live more safely with fire.',
@@ -157,7 +157,7 @@ export const STORIES = [
     geo: { lat: 4.175, lon: 73.509, place: 'Malé, Maldives' },
     layer: 'sst',
     upgrade: { url: 'assets/dioramas/sealevel.glb', lite: 'assets/dioramas/sealevel-lite.glb', sink: 0 },
-    fly: { lat: 4.1755, lon: 73.5093, size: 520, place: 'Malé, Maldives' },
+    fly: { lat: 4.17438, lon: 73.51826, size: 260, turn: 90, place: 'Malé, Maldives' },
     pages: [
       'The oceans are rising. Since 1880, the global average sea level has climbed by more than 20 centimeters, and it is now rising faster than at any time in thousands of years.\n\nFew places feel this more than the Maldives, a nation of low coral islands in the Indian Ocean. Most of its land lies less than one meter above the sea, and its capital, Malé, is one of the most densely populated islands on Earth.',
       'Two things are lifting the sea. As the ocean warms, the water itself expands. And as glaciers and ice sheets melt, they add new water to it.\n\nHundreds of millions of people live on low-lying coasts that will be affected. Sea walls, restored mangroves and raised land can buy time, but how high the water finally rises depends on how quickly the world cuts its emissions.',
@@ -173,7 +173,7 @@ export const STORIES = [
     geo: { lat: 28.6139, lon: 77.209, place: 'Delhi, India' },
     layer: 'aerosol',
     upgrade: { url: 'assets/dioramas/air.glb', lite: 'assets/dioramas/air-lite.glb', sink: 0.02 },
-    fly: { lat: 28.6129, lon: 77.2295, size: 520, place: 'Delhi, India' },
+    fly: { lat: 28.6163, lon: 77.2525, size: 420, turn: 187, place: 'Delhi, India' },
     pages: [
       'Almost everyone on Earth breathes air that is dirtier than the World Health Organization considers safe. Air pollution is linked to millions of early deaths every year, making it one of the greatest environmental risks to human health.\n\nDelhi, home to more than 30 million people, is often ranked among the most polluted big cities in the world. Each winter, smoke, traffic fumes and dust settle over the city in a thick haze.',
       'The most harmful particles are too small to see. Known as PM2.5, they are fine enough to pass deep into the lungs and into the bloodstream. Most come from burning things: coal, petrol, diesel, wood and crop waste.\n\nThat is also the good news. The same changes that clean the air, such as cleaner energy, cleaner transport and cleaner cooking, also slow climate change. Cities that have acted have seen their skies clear within years.',
@@ -189,7 +189,7 @@ export const STORIES = [
     geo: { lat: 27.53, lon: 71.92, place: 'Bhadla Solar Park, India' },
     layer: 'sun',
     upgrade: { url: 'assets/dioramas/energy.glb', lite: 'assets/dioramas/energy-lite.glb', sink: 0.02 },
-    fly: { lat: 27.5386, lon: 71.9156, size: 700, place: 'Bhadla Solar Park, Rajasthan' },
+    fly: { lat: 27.4695, lon: 71.96675, size: 500, turn: 90, place: 'Bhadla Solar Park, Rajasthan' },
     pages: [
       'Not every story on this globe is a warning. In the desert of Rajasthan, in north-west India, millions of solar panels stretch to the horizon.\n\nThis is Bhadla Solar Park, one of the largest solar farms in the world. On land too hot and dry to farm, it turns sunlight into enough clean electricity to power millions of homes.',
       'In little more than a decade, the cost of solar power has fallen by around 90 percent. In many countries, sun and wind are now the cheapest ways to make new electricity, and they are being built faster than any energy source in history.\n\nThe tools to cut emissions already exist. The question now is how quickly we choose to use them.',
@@ -204,7 +204,7 @@ export const STORIES = [
     vo: ['vo/glacier-1.mp3', 'vo/glacier-2.mp3'],
     geo: { lat: 46.4421, lon: 8.0716, place: 'Great Aletsch Glacier, Switzerland' },
     upgrade: { url: 'assets/dioramas/glacier.glb', lite: 'assets/dioramas/glacier-lite.glb', sink: 0.02 },
-    fly: { lat: 46.4421, lon: 8.0716, size: 1100, place: 'Great Aletsch Glacier, Switzerland' },
+    fly: { lat: 46.4066, lon: 8.0409, size: 1100, turn: -73, place: 'Great Aletsch Glacier, Switzerland' },
     pages: [
       'High in the Swiss Alps lies the Great Aletsch, the largest glacier in the Alps: a river of ice more than 20 kilometers long. Like almost every glacier on Earth, it is shrinking.\n\nSince 1870 it has retreated by more than three kilometers, and in places its surface has dropped by hundreds of meters. Around the world, glaciers are now losing ice faster than at any time on record.',
       'Glaciers are frozen reservoirs. Through the dry months, their meltwater feeds rivers that supply drinking water, farms and power to hundreds of millions of people, from the Alps to the Andes and the Himalaya.\n\nAs the ice vanishes, rivers first swell and then dwindle. Scientists expect many of the world’s glaciers to disappear this century, but every fraction of a degree of warming we avoid will save ice.',
@@ -219,7 +219,7 @@ export const STORIES = [
     vo: ['vo/aral-1.mp3', 'vo/aral-2.mp3'],
     geo: { lat: 43.7896, lon: 59.0276, place: 'Moynaq, Uzbekistan' },
     upgrade: { url: 'assets/dioramas/aral.glb', lite: 'assets/dioramas/aral-lite.glb', sink: 0.02 },
-    fly: { lat: 43.7896, lon: 59.0276, size: 600, place: 'Moynaq, Uzbekistan' },
+    fly: { lat: 43.78985, lon: 59.0352, size: 300, place: 'Moynaq, Uzbekistan' },
     pages: [
       'The Aral Sea, on the border of Kazakhstan and Uzbekistan, was once the fourth largest lake in the world. From the 1960s, the rivers that fed it were diverted to irrigate cotton fields in the desert.\n\nStarved of water, the sea began to shrink. Today, around nine tenths of it has gone. Moynaq, once a busy fishing port, now sits far from the shore, its rusting ships stranded on the sand.',
       'Where the water was, there is now a new desert. Winds lift salt and farm chemicals from the dry seabed and carry them across the region, damaging crops and people’s health.\n\nYet there is hope. In the north, a dam completed in 2005 has allowed part of the sea to refill, and fish and fishing have returned. The Aral Sea shows how quickly we can damage a natural system, and that recovery is possible when we choose it.',
@@ -234,7 +234,7 @@ export const STORIES = [
     vo: ['vo/permafrost-1.mp3', 'vo/permafrost-2.mp3'],
     geo: { lat: 67.58, lon: 134.771, place: 'Batagaika Crater, Siberia' },
     upgrade: { url: 'assets/dioramas/permafrost.glb', lite: 'assets/dioramas/permafrost-lite.glb', sink: 0.02 },
-    fly: { lat: 67.58, lon: 134.771, size: 1000, place: 'Batagaika Crater, Siberia' },
+    fly: { lat: 67.5797, lon: 134.762, size: 500, turn: 90, place: 'Batagaika Crater, Siberia' },
     pages: [
       'Across the far north, the ground has been frozen for thousands of years. This is permafrost, and it lies beneath around a quarter of the land in the Northern Hemisphere.\n\nNow it is thawing. In Siberia, the Batagaika crater is a vast scar in the forest, around a kilometer long and growing wider every year, as the ice within the soil melts and the land collapses.',
       'Permafrost holds the frozen remains of plants and animals: an enormous store of carbon, nearly twice as much as is in the atmosphere today. As it thaws, microbes turn that carbon into carbon dioxide and methane, which warm the planet further and thaw more ground.\n\nRoads, pipelines and homes built on frozen earth are already buckling. Slowing global warming is the only way to keep this carbon locked in the ground.',
@@ -249,7 +249,7 @@ export const STORIES = [
     vo: ['vo/fish-1.mp3', 'vo/fish-2.mp3'],
     geo: { lat: 47.5661, lon: -52.7015, place: 'St. John’s, Newfoundland' },
     upgrade: { url: 'assets/dioramas/fish.glb', lite: 'assets/dioramas/fish-lite.glb', sink: 0.02 },
-    fly: { lat: 47.5661, lon: -52.7015, size: 700, place: 'St. John’s, Newfoundland' },
+    fly: { lat: 47.5668, lon: -52.669, size: 350, turn: 215, place: 'The Narrows, St. John’s, Newfoundland' },
     pages: [
       'For five hundred years, the Grand Banks off Newfoundland were among the richest fishing grounds on Earth, famous for their endless shoals of cod. Then modern trawlers arrived, able to catch more in a day than older boats could in a season.\n\nIn 1992, the cod population collapsed. Canada closed the fishery, and tens of thousands of people lost their jobs overnight.',
       'Decades later, the cod have still not fully recovered. Around the world, about a third of fish stocks are now fished faster than they can replace themselves.\n\nThe good news is that the ocean can bounce back. Where catches are limited and areas of sea are fully protected, fish return in greater numbers and grow larger, and fishing communities benefit too.',
@@ -264,7 +264,7 @@ export const STORIES = [
     vo: ['vo/storms-1.mp3', 'vo/storms-2.mp3'],
     geo: { lat: 29.9584, lon: -90.0644, place: 'New Orleans, Louisiana' },
     upgrade: { url: 'assets/dioramas/storms.glb', lite: 'assets/dioramas/storms-lite.glb', sink: 0.02 },
-    fly: { lat: 29.9584, lon: -90.0644, size: 800, place: 'New Orleans, Louisiana' },
+    fly: { lat: 29.9716, lon: -90.02212, size: 400, turn: 256, place: 'Lower Ninth Ward, New Orleans' },
     pages: [
       'Hurricanes draw their power from warm ocean water. As the seas heat up, the strongest storms are becoming more intense, carrying more rain and gaining strength more quickly.\n\nIn August 2005, Hurricane Katrina struck the coast of Louisiana. The flood defenses of New Orleans failed, most of the city was flooded, and more than 1,300 people lost their lives.',
       'Rising seas make matters worse, lifting storm surges higher and pushing them further inland. Coastal wetlands, which once softened the blow, are disappearing.\n\nSince Katrina, New Orleans has rebuilt its defenses with stronger levees, giant gates and restored marshes. Better warnings, safer buildings and healthy coasts all save lives, but limiting the warming of the oceans is what will limit the storms.',
@@ -279,7 +279,7 @@ export const STORIES = [
     vo: ['vo/rivers-1.mp3', 'vo/rivers-2.mp3'],
     geo: { lat: 36.0161, lon: -114.7377, place: 'Hoover Dam, Lake Mead' },
     upgrade: { url: 'assets/dioramas/rivers.glb', lite: 'assets/dioramas/rivers-lite.glb', sink: 0.02 },
-    fly: { lat: 36.0161, lon: -114.7377, size: 800, place: 'Hoover Dam, Lake Mead' },
+    fly: { lat: 36.01621, lon: -114.73783, size: 600, turn: 321, place: 'Hoover Dam, Lake Mead' },
     pages: [
       'The Colorado River supplies water to around 40 million people and millions of acres of farmland across the American Southwest. Lake Mead, held back by the Hoover Dam, is its largest reservoir.\n\nAfter more than twenty years of drought, the lake has fallen to its lowest levels since it was first filled. A pale band of bleached rock, known as the bathtub ring, shows how far the water has dropped.',
       'More water is taken from the Colorado than flows into it, and a warmer climate means less snow in the mountains and more evaporation. In most years, the river no longer reaches the sea.\n\nCities in the region have shown what is possible, cutting their water use even as their populations grew. Sharing a shrinking river fairly, and using every drop wisely, is now one of the great challenges of the century.',

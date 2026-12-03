@@ -310,7 +310,7 @@ export function attachFx(id, holder, model) {
       model.position.y = model.userData.baseY - 0.012 * thaw; model.rotation.z = 0.02 * thaw;
     });
   } else if (id === 'fish') {
-    const sea = add(water('#2d7fa6', 0.6)); sea.scale.setScalar(0.95); sea.position.y = 0.012;
+    const sea = add(water('#1b4a66', 0.38)); sea.scale.setScalar(0.95); sea.position.y = 0.012;
     const boat = add(actor('trawler', 0.36)); const shoal = [];
     for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.5 + (i % 4) * 0.05, h: 0.03, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
     for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.2 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
