@@ -18,7 +18,7 @@ export const STORIES = [
     // higher-fidelity replacement for the recovered diorama (see README, "Upgraded dioramas")
     upgrade: { url: 'assets/dioramas/iceberg.glb', lite: 'assets/dioramas/iceberg-lite.glb', sink: 0.035 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
-    fly: { lat: 69.2, lon: -49.9, size: 900, place: 'Jakobshavn Glacier, Greenland' },
+    fly: { lat: 69.175, lon: -51.1, size: 900, place: 'Ilulissat Icefjord, Greenland' },
     layer: 'ice',
     pages: [
       'With global temperatures continuing to rise, ice sheets and sea ice in the Arctic and Antarctic are now melting at an unprecedented rate. The loss of this ice threatens the survival of the many species that depend on it – including iconic creatures like polar bears – most of which will become extinct if the situation cannot be reversed. According to the latest predictions, the current rate of melting is likely to cause a global sea level of rise of around 17 centimeters by 2100, resulting in the displacement of huge numbers of people living in coastal or low-lying areas.',
@@ -39,7 +39,7 @@ export const STORIES = [
     geo: { lat: -18.29, lon: 147.7, place: 'Great Barrier Reef' },
     upgrade: { url: 'assets/dioramas/coral.glb', lite: 'assets/dioramas/coral-lite.glb', sink: 0.0 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
-    fly: { lat: -23.4423, lon: 151.9148, size: 420, place: 'Heron Reef, Great Barrier Reef' },
+    fly: { lat: -23.4478, lon: 151.9215, size: 420, place: 'Heron Reef, Great Barrier Reef' },
     layer: 'sst',
     pages: [
       'The world’s oceans are far more vulnerable to the effects of climate change than terrestrial habitats. This is because the vast majority of the sun’s rays are absorbed by the seas, and as greenhouse gasses trap more of that heat each year, marine temperatures are ticking forever upwards. The ocean also captures huge amounts of carbon dioxide, which is then converted to carbonic acid, resulting in oceanic acidification.\n\nSharp changes in temperature or pH are hugely stressful for corals. When faced with such hostile alterations to their environment, corals expel the microalgae that give them their vibrant colors, leading to a phenomenon called coral bleaching.',
@@ -60,7 +60,7 @@ export const STORIES = [
     geo: { lat: -3.47, lon: -62.2, place: 'Central Amazon' },
     upgrade: { url: 'assets/dioramas/jungle.glb', lite: 'assets/dioramas/jungle-lite.glb', sink: 0.04 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
-    fly: { lat: -10.33, lon: -63.03, size: 420, place: 'Rondônia, Brazilian Amazon' },
+    fly: { lat: -10.31876, lon: -63.0158, size: 420, place: 'Rondônia, Brazilian Amazon' },
     layer: 'vegetation',
     pages: [
       'Deforestation is the deliberate clearing of forests to make way for urban settlements or agricultural land. In recent decades, the rate of deforestation in key regions such as the Amazon, the Congo and Southeast Asia has increased sharply. Much of this destruction is driven by global demand for agricultural products like beef, soya and palm oil, although illegal logging and mining are also largely to blame.',
@@ -81,7 +81,7 @@ export const STORIES = [
     geo: { lat: 15.0, lon: 8.0, place: 'Sahel, Niger' },
     upgrade: { url: 'assets/dioramas/desert.glb', lite: 'assets/dioramas/desert-lite.glb', sink: 0.055 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
-    fly: { lat: 16.96, lon: 8.02, size: 420, place: 'Agadez, edge of the Sahara' },
+    fly: { lat: 16.9633, lon: 8.0853, size: 420, place: 'Agadez, edge of the Sahara' },
     layer: 'aerosol',
     pages: [
       'Desertification refers to the degradation of the world’s so-called drylands, which include arid, semi-arid and other sub-humid areas. At present, around 40 percent of the Earth’s land surface is considered dryland, with 45 percent of the world’s agricultural terrain falling in these regions. As global drylands undergo desertification, the soil becomes less fertile, with potentially disastrous consequences for humans and the many other species that rely on the productivity of the land.',
@@ -120,7 +120,7 @@ export const STORIES = [
     geo: { lat: 32.0, lon: -142.0, place: 'North Pacific Gyre' },
     upgrade: { url: 'assets/dioramas/trash.glb', lite: 'assets/dioramas/trash-lite.glb', sink: 0.05 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
-    fly: { lat: 18.971, lon: -155.598, size: 300, place: 'Kamilo Beach, Hawaiʻi' },
+    fly: { lat: 18.971, lon: -155.59872, size: 200, place: 'Kamilo Beach, Hawaiʻi' },
     layer: 'sst',
     pages: [
       'A monument to the global scourge of plastic pollution, the Great Pacific Garbage Patch is an enormous mass of floating trash located between California and Hawaii. Consisting of more than 88,000 tons of discarded fishing nets, plastic bottles and other non-biodegradable items, the patch formed thanks to a current called the North Pacific Subtropical Gyre, which funnels discarded waste into the ever-growing pile. While larger plastic items can trap and suffocate marine wildlife, the majority of the patch is made of microplastics which can enter animals’ blood or respiratory passages.',

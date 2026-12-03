@@ -479,11 +479,12 @@ export class Globe {
       const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
       const k = 1 / Math.max(size.x, size.z);
       model.scale.setScalar(k);
-      model.rotation.y = cfg.yaw ?? 0;
       model.position.set(-c.x * k, -box.min.y * k - (cfg.sink ?? 0), -c.z * k);
       model.userData.baseY = model.position.y;
-      const holder = new THREE.Group(); holder.add(model);
-      return { holder, fx: attachFx(story.id, holder, model) };
+      // the model and its effects turn together to line up with the real place (degrees anticlockwise from above)
+      const inner = new THREE.Group(); inner.rotation.y = ((story.fly?.turn ?? 0) * Math.PI) / 180; inner.add(model);
+      const holder = new THREE.Group(); holder.add(inner);
+      return { holder, fx: attachFx(story.id, inner, model) };
     }).catch((e) => { console.warn('diorama failed to load', story.id, e); st.diorama = null; return null; });
     return st.diorama;
   }

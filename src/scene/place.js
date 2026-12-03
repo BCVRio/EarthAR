@@ -111,12 +111,19 @@ export class Place {
   close() { this.fadeTarget = 0; }
 
   /** Fix the image levels around a destination so a descent does not refetch on the way down. */
-  prepare(lat, lon, Etarget) {
+  prepare(lat, lon, Etarget, via) {
     this.lat = lat; this.lon = lon; this.locked = true;
     this._setWants(Etarget);
+    if (via) {
+      // approaching from a distance: widen the coarsest level and centre it on the route, so there is land under the whole flight
+      const half = 786432;
+      this.levels[LEVELS - 1].want = { key: `via:${half}:${via.lat.toFixed(3)}:${via.lon.toFixed(3)}`, lat: via.lat, lon: via.lon, half };
+    }
     this._refresh(true);
   }
   unlock() { this.locked = false; }
+  /** True once the widest image (the backdrop for an approach) has arrived. */
+  get backdropReady() { const l = this.levels[LEVELS - 1]; return !!l.want && l.key === l.want.key; }
 
   addItem(object, lat, lon, footprint) {
     const item = { object, lat, lon, footprint };
@@ -171,7 +178,7 @@ export class Place {
       };
       // The provider refuses requests finer than the imagery it holds for a place, so on
       // failure ask again for the same ground at half the pixel size before giving up.
-      let size = l.sizeFor === w.key ? l.size : this.imageSize;
+      let size = l.sizeFor === w.key ? l.size : (w.size ?? this.imageSize);
       img.onerror = () => {
         if (l.loading === w.key && size > 128) { size = Math.round(size / 2); img.src = imageUrl(w.lat, w.lon, w.half, size); return; }
         this.pending--; l.loading = null; l.failedAt = this.time; l.failedKey = w.key; this.onError?.();

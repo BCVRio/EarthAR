@@ -18,7 +18,7 @@ const stage = new Stage(document.querySelector('#gl'), document.querySelector('#
 const audio = new AudioManager();
 const app = { state: 'boot', layer: 'sun', story: null, page: 0, events: [], view: null, metricsToken: 0, layerToken: 0 };
 let globe, modes, spatial, surface;
-const HOME_DIAMETER = 0.8; // metres: the comfortable size the globe starts at and returns to after a story
+const HOME_DIAMETER = 2.4; // metres: the comfortable size the globe starts at and returns to after a story
 const tweens = [];
 /** Run fn(k) with k eased 0→1 over `dur` seconds; resolves when done. */
 const tween = (dur, fn) => new Promise((done) => tweens.push({ t: 0, dur, fn, done }));
@@ -344,23 +344,39 @@ async function _leaveSurface() {
 }
 /** Fly from wherever we are down to a place, ending with the view `E` metres per ground unit. */
 function flyTo(lat, lon, E, still) { return queueTravel(() => (still() ? _flyTo(lat, lon, E) : null)); }
-async function _flyTo(lat, lon, E, dur = 3.4) {
+const CRUISE_M = 600000;  // a story begins this far south of its place, so the approach is a flight over the land
+const CRUISE_E = 105000;  // metres per ground unit while cruising: low orbit, the ground visibly streaming past
+const ramp01 = (k, a, b) => Math.min(1, Math.max(0, (k - a) / (b - a)));
+/**
+ * Fly to a place. With `cruise` (stories) the view drops into the globe some way short of the
+ * place, skims north over the surface towards it for a few seconds, then dives down onto it;
+ * without it (zooming in by hand) the ground simply comes up where you were looking.
+ */
+async function _flyTo(lat, lon, E, dur = 3.4, cruise = dur > 2) {
   app.flying = true;
-  surface.prepare(lat, lon, E); // start fetching every image level for the descent now
+  const lat0 = cruise ? THREE.MathUtils.clamp(lat - CRUISE_M / 111320, -84, 84) : lat;
+  const via = cruise ? { lat: (lat + lat0) / 2, lon } : null;
+  // one move: sink to cruising height while already under way, cross the land, then descend onto the place
+  const glide = (from, T) => tween(T, (k) => {
+    surface.lat = lat0 + (lat - lat0) * easeInOut(ramp01(k, 0.06, 0.8)); surface.lon = lon;
+    surface.E = k < 0.36 ? lerpLog(from, CRUISE_E, easeInOut(k / 0.36)) : lerpLog(CRUISE_E, E, easeInOut(ramp01(k, 0.58, 1)));
+  });
   if (app.surface) {
     // already down: climb, slide to the new place, descend again
-    const from = surface.E;
+    const from = surface.E; const here = { lat: surface.lat, lon: surface.lon };
+    surface.prepare(lat, lon, E, via); surface.lat = here.lat; surface.lon = here.lon; // start fetching the route while we climb
     await tween(0.9, (k) => { surface.E = lerpLog(from, E_MAX * 0.7, easeInOut(k)); });
-    surface.lat = lat; surface.lon = lon;
-    const up = surface.E;
-    await tween(dur * 0.8, (k) => { surface.E = lerpLog(up, E, easeInOut(k)); });
+    if (cruise) { surface.lat = lat0; surface.lon = lon; await glide(surface.E, 5.6); }
+    else { const up = surface.E; await tween(dur * 0.8, (k) => { surface.E = lerpLog(up, E, easeInOut(k)); }); }
   } else {
-    if (!(stage.worldLocked && globe.radius > 0.75)) globe.focus(dirFromLatLon(lat, lon), stage.viewCamera, 0.02);
+    surface.prepare(lat, lon, E, via); // start fetching the route and the place while the globe turns
+    if (!(stage.worldLocked && globe.radius > 0.75)) globe.focus(dirFromLatLon(lat0, lon), stage.viewCamera, 0.02);
     if (stage.canZoom) { const z0 = stage.zoom; await tween(1.5, (k) => stage.setZoom(z0 + (0.93 - z0) * k * k, globe)); }
     else await tween(1.15, () => {}); // let the globe finish turning to face the viewer
-    const from = await handOver(lat, lon);
-    surface.prepare(lat, lon, E);
-    await settle(from, restPose(), dur, (e) => { surface.E = lerpLog(E_MAX, E, e); });
+    if (cruise) { const t0 = performance.now(); while (!surface.backdropReady && performance.now() - t0 < 2500) await tween(0.1, () => {}); } // hold on the globe until there is land to fly over
+    const from = await handOver(lat0, lon);
+    if (cruise) { surface.lat = lat0; surface.lon = lon; await Promise.all([settle(from, restPose(), 2.4), glide(E_MAX, 6.4)]); }
+    else await settle(from, restPose(), dur, (e) => { surface.E = lerpLog(E_MAX, E, e); });
   }
   surface.unlock();
   app.flying = false;
