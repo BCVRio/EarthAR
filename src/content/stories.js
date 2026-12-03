@@ -294,7 +294,7 @@ export const STORIES = [
     vo: ['vo/fashion-1.mp3', 'vo/fashion-2.mp3'],
     geo: { lat: -20.2676, lon: -70.0921, place: 'Alto Hospicio, Atacama Desert' },
     upgrade: { url: 'assets/dioramas/fashion.glb', lite: 'assets/dioramas/fashion-lite.glb', sink: 0.02 },
-    fly: { lat: -20.2676, lon: -70.0921, size: 520, place: 'Alto Hospicio, Atacama Desert' },
+    fly: { lat: -20.2024, lon: -70.0424, size: 420, place: 'Alto Hospicio, Atacama Desert' },
     pages: [
       'In the Atacama Desert of northern Chile, one of the driest places on Earth, mountains of unwanted clothes lie scattered across the sand.\n\nTens of thousands of tons of used and unsold clothing arrive in Chile every year from around the world. Much of what cannot be resold ends up dumped in the desert, where it may take centuries to break down.',
       'The world now makes around 100 billion garments a year, and many are worn only a handful of times. Making them uses vast amounts of water and energy, and most are made with plastic fibers.\n\nBut change is within reach of all of us. Buying less, choosing clothes that last, repairing, swapping and recycling all reduce the pile. The most sustainable piece of clothing is the one you already own.',
@@ -309,7 +309,7 @@ export const STORIES = [
     vo: ['vo/greenwall-1.mp3', 'vo/greenwall-2.mp3'],
     geo: { lat: 15.99, lon: -15.32, place: 'Widou Thiengoly, Senegal' },
     upgrade: { url: 'assets/dioramas/greenwall.glb', lite: 'assets/dioramas/greenwall-lite.glb', sink: 0.02 },
-    fly: { lat: 15.99, lon: -15.32, size: 700, place: 'Widou Thiengoly, Senegal' },
+    fly: { lat: 15.98895, lon: -15.32483, size: 400, turn: -20, place: 'Widou Thiengoly, Senegal' },
     pages: [
       'Along the southern edge of the Sahara, an extraordinary project is taking shape. The Great Green Wall is an African-led plan to restore a band of land stretching 8,000 kilometers across the continent, from Senegal in the west to Djibouti in the east.\n\nIts aim is to bring back to life 100 million hectares of degraded land, by planting trees and reviving the soil.',
       'In Senegal, millions of drought-resistant trees have been planted, and communities tend gardens that provide food, income and shade. Elsewhere, farmers are regreening their land simply by protecting the trees that sprout naturally.\n\nProgress has been slower than hoped, and there is a long way to go. But where it has taken root, the wall is holding back the desert, and showing that damaged land can be restored.',
@@ -324,7 +324,7 @@ export const STORIES = [
     vo: ['vo/wolves-1.mp3', 'vo/wolves-2.mp3'],
     geo: { lat: 44.8981, lon: -110.2563, place: 'Lamar Valley, Yellowstone' },
     upgrade: { url: 'assets/dioramas/wolves.glb', lite: 'assets/dioramas/wolves-lite.glb', sink: 0.02 },
-    fly: { lat: 44.8981, lon: -110.2563, size: 900, place: 'Lamar Valley, Yellowstone' },
+    fly: { lat: 44.8983, lon: -110.2561, size: 900, turn: 10, place: 'Lamar Valley, Yellowstone' },
     pages: [
       'By the 1920s, wolves had been hunted out of Yellowstone, the world’s first national park. Without them, herds of elk grew large and grazed heavily on young trees along the rivers.\n\nIn 1995, after seventy years, wolves were brought back. What followed has become one of the most famous stories in conservation.',
       'With wolves once again on the hunt, the elk changed their habits and their numbers fell. In many valleys, willow and aspen began to recover, bringing back songbirds and beavers, whose dams create ponds for fish and frogs.\n\nScientists still debate how much of this change is due to the wolves alone. But Yellowstone reminds us that every species has a part to play, and that nature can heal when we give it the chance.',
@@ -339,7 +339,7 @@ export const STORIES = [
     vo: ['vo/bees-1.mp3', 'vo/bees-2.mp3'],
     geo: { lat: 37.5208, lon: -120.8494, place: 'Central Valley, California' },
     upgrade: { url: 'assets/dioramas/bees.glb', lite: 'assets/dioramas/bees-lite.glb', sink: 0.02 },
-    fly: { lat: 37.5208, lon: -120.8494, size: 520, place: 'Central Valley, California' },
+    fly: { lat: 37.54354, lon: -120.8265, size: 480, place: 'Central Valley, California' },
     pages: [
       'Every February, the almond orchards of California’s Central Valley burst into bloom, and the largest pollination event on Earth begins. Around two million beehives, most of the commercial hives in the United States, are trucked in to pollinate the trees.\n\nWithout bees, there would be no almonds. Around three quarters of the world’s food crops depend, at least partly, on animals like these to pollinate them.',
       'Yet pollinators are in trouble. Bees, butterflies and other insects are declining in many parts of the world, hit by the loss of wild flowers, by pesticides, by disease, and by a changing climate.\n\nHelping them is something almost anyone can do. Planting flowers, leaving wild corners to grow, and using fewer chemicals all make a difference. Small creatures hold up a very large part of our world.',
