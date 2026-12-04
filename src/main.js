@@ -18,6 +18,8 @@ const stage = new Stage(document.querySelector('#gl'), document.querySelector('#
 const audio = new AudioManager();
 const app = { state: 'boot', layer: 'sun', story: null, page: 0, events: [], view: null, metricsToken: 0, layerToken: 0 };
 let globe, modes, spatial, surface;
+const HEADSET_DIAMETER = 1.2; // in a headset the globe is a thing you stand at and handle, not a wall
+const homeDiameter = () => (stage?.headset ? HEADSET_DIAMETER : HOME_DIAMETER);
 const HOME_DIAMETER = 2.4; // metres: the comfortable size the globe starts at and returns to after a story
 const tweens = [];
 /** Run fn(k) with k eased 0→1 over `dur` seconds; resolves when done. */
@@ -70,7 +72,7 @@ async function boot() {
   surface.onError = () => hud.setDetail('Aerial imagery unavailable — retrying');
   spatial = new SpatialPanel(stage, globe, {
     story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f),
-    home: () => setDiameter(HOME_DIAMETER), repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
+    home: () => setDiameter(homeDiameter()), repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
     muted: () => audio.muted, sound: (on) => audio.setMuted(!on), exit: () => stage.end(),
   });
   stage.onFrame((dt) => {
@@ -120,9 +122,29 @@ async function boot() {
   });
   stage.on('xrselect', (ray) => { if (!spatial.handleSelect(ray)) handlePick(ray); });
   // grip (controllers) or pinch (hands): turn and resize the globe; down at a place, look around it and zoom
-  stage.on('grabrotate', (dx, dy) => { if (app.flying) return; if (app.surface) orbitSurface(dx, dy * 0.8); else globe.rotateBy(dx, dy, stage.viewCamera); });
+  stage.on('grabrotate', (dx, dy) => { if (app.flying) return; if (app.surface) orbitSurface(dx, stage.headset ? 0 : dy * 0.8); // in a headset the map only turns: it can never tip over or flip
+    else globe.rotateBy(dx, dy, stage.viewCamera); });
   stage.on('grabscale', (f) => { if (app.flying) return; if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
   stage.uiHit = (ray) => spatial.hits(ray);
+  // bare hands on the globe
+  const handsOn = () => !app.surface && !app.flying && globe.anchor.visible && app.state !== 'placing';
+  stage.on('grabmove', (d) => { if (handsOn()) { stage.nudge(globe, d); spatial.markDirty(); } });
+  stage.on('touchsphere', () => (handsOn() ? { c: globe.anchor.getWorldPosition(new THREE.Vector3()), r: globe.radius } : null));
+  stage.on('touchspin', (q) => {
+    const qa = globe.anchor.getWorldQuaternion(new THREE.Quaternion());
+    globe.spin.quaternion.premultiply(qa.clone().invert().multiply(q).multiply(qa)); globe.autoRotate = false;
+  });
+  stage.on('poke', (tip) => {
+    if (!handsOn() || app.state !== 'explore' || globe.beaconsShown < 0.5) return false;
+    const c = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (const o of globe.pickables) {
+      if (o.userData.pick?.type !== 'story') continue;
+      o.getWorldPosition(c); o.getWorldScale(sc);
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      if (tip.distanceTo(c) < o.geometry.boundingSphere.radius * sc.x + 0.012) { openStory(o.userData.pick.id); return true; }
+    }
+    return false;
+  });
   stage.on('sessionend', () => { audio.stopAll(); location.reload(); });
 
   refreshEvents();
@@ -158,8 +180,9 @@ async function start(kind) {
     try { await stage.start(next); } catch { await stage.start('viewer'); }
   }
   spatial.setEnabled(stage.mode === 'webxr' && !stage.hasDomOverlay);
+  if (stage.headset) { setDiameter(HEADSET_DIAMETER, true); globe.anchor.visible = false; } // nothing looming overhead while you choose a spot
   if (stage.tracked) {
-    stage.showReticle = true;
+    stage.showReticle = !stage.headset;
     setState('placing');
     coachPlacement();
   } else {
@@ -218,7 +241,7 @@ function reset() {
   if (app.state === 'story' || app.state === 'probe') closePanel(true);
   leaveSurface();
   if (stage.tracked) {
-    globe.anchor.visible = false; stage.showReticle = true;
+    globe.anchor.visible = false; stage.showReticle = !stage.headset;
     const was = app.state; setState('placing'); app.resume = was === 'explore';
     coachPlacement();
   } else {
@@ -292,7 +315,7 @@ function restPose() {
     const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
     const pos = camPos.clone().addScaledVector(f, 1.05);
     const floor = stage.placement?.p?.y ?? camPos.y - 1.4;
-    pos.y = Math.max(floor + 0.7, camPos.y - 0.6);
+    pos.y = stage.headset ? Math.max(floor + 0.5, camPos.y - 0.78) : Math.max(floor + 0.7, camPos.y - 0.6); // headsets: well below eye level, to look down on
     const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(r, new THREE.Vector3(0, 1, 0), f.clone().negate()));
     return { pos, quat, scale: 0.72 };
   }
@@ -612,10 +635,10 @@ function closePanel(silent) {
         await tween(0.9, (k) => { surface.E = lerpLog(from, E_MAX, easeInOut(k)); });
         await _leaveSurface();
         if (item) surface.removeItem(item);
-        setDiameter(HOME_DIAMETER, true);
+        setDiameter(homeDiameter(), true);
       });
     } else {
-      setDiameter(HOME_DIAMETER, true);
+      setDiameter(homeDiameter(), true);
     }
     if (app.prevLayer && app.prevLayer !== app.layer) setLayer(app.prevLayer);
   }

@@ -169,6 +169,7 @@ export class Stage {
       c.addEventListener('select', () => {
         if (this.hasDomOverlay && c.userData.source?.targetRayMode === 'screen') return; // phone taps arrive as pointer events
         if (c.userData.source?.hand && this.hands?.dragged(i)) return; // that pinch was a drag, not a tap
+        if (this._barGrab || performance.now() - (this._barUsed ?? 0) < 300) return; // that was the grab bar
         const m = new THREE.Matrix4().extractRotation(c.matrixWorld);
         this.raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
         this.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m);
@@ -183,9 +184,51 @@ export class Stage {
     this.hands = new Hands(this.renderer, this.scene, {
       rotate: (dx, dy) => this.handlers.grabrotate?.(dx, dy),
       scale: (f) => this.handlers.grabscale?.(f),
-      blocked: (i) => !!this.uiHit?.(this.rayOf(i)),
+      move: (d) => this.handlers.grabmove?.(d),
+      sphere: () => this.handlers.touchsphere?.(),
+      spin: (q) => this.handlers.touchspin?.(q),
+      poke: (p) => this.handlers.poke?.(p),
+      blocked: (i) => this._barHit(i) || !!this.uiHit?.(this.rayOf(i)),
     });
+    // a grab bar under the globe: take hold of it (pinch or trigger) and carry the globe somewhere else
+    this.bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.2, 6, 12).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.85, depthTest: false }));
+    this.bar.renderOrder = 12; this.bar.visible = false; this.scene.add(this.bar);
+    this.barPad = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.08), new THREE.MeshBasicMaterial({ visible: false })); this.bar.add(this.barPad); // generous target
+    for (const [i, c] of this.controllers.entries()) {
+      c.addEventListener('selectstart', () => { if (this._barHit(i)) { this._barGrab = { i, dist: this.rayOf(i).ray.origin.distanceTo(this.bar.position) }; this.bar.material.color.set(0x59e6ff); } });
+      c.addEventListener('selectend', () => { if (this._barGrab?.i === i) { this._barGrab = null; this._barUsed = performance.now(); this.bar.material.color.set(0xdff6ff); } });
+    }
   }
+  _barHit(i) { if (!this.bar?.visible) return false; this.bar.updateMatrixWorld(true); return this.rayOf(i).intersectObject(this.bar, true).length > 0; }
+  /** Keep the grab bar under the front of the globe, and carry the globe while the bar is held. */
+  _updateBar() {
+    const g = this._anchored; const show = !!g && g.anchor.visible && this.headset && !this.freeze;
+    this.bar.visible = show; if (!show) { this._barGrab = null; return; }
+    const cam = this.viewCamera.getWorldPosition(new THREE.Vector3());
+    const c = g.anchor.position, r = g.radius;
+    const toUser = cam.clone().sub(c); toUser.y = 0; if (toUser.lengthSq() < 1e-6) toUser.set(0, 0, 1); toUser.normalize();
+    const floor = this.placement?.p?.y ?? cam.y - 1.4;
+    const want = c.clone().addScaledVector(toUser, r * 0.62); want.y = Math.max(floor + 0.05, c.y - r * 0.86 - 0.07);
+    if (this._barGrab) {
+      const ray = this.rayOf(this._barGrab.i).ray;
+      const target = ray.origin.clone().addScaledVector(ray.direction, this._barGrab.dist);
+      this.nudge(g, target.sub(this.bar.position));
+      c.copy(g.anchor.position); want.copy(c).addScaledVector(toUser, r * 0.62); want.y = Math.max(floor + 0.05, c.y - r * 0.86 - 0.07);
+    }
+    this.bar.position.copy(want); this.bar.lookAt(cam.x, want.y, cam.z);
+  }
+  /** Shift the placed globe by a world-space amount (carried by hand). */
+  nudge(globe, delta) {
+    if (!this.placement) return;
+    (this.placement.offset ??= new THREE.Vector3()).add(delta);
+    const floor = this.placement.p.y;
+    this.place(globe, { fresh: false });
+    // never through the floor
+    const low = floor + globe.radius + 0.03 - globe.anchor.position.y;
+    if (low > 0) { this.placement.offset.y += low; globe.anchor.position.y += low; }
+  }
+  /** True on headsets and glasses: no touch screen, so the in-world menu and hands are the interface. */
+  get headset() { return this.mode === 'webxr' && !this.hasDomOverlay; }
   /** The pointing ray of controller / hand i, as a raycaster. */
   rayOf(i) {
     const c = this.controllers[i];
@@ -252,12 +295,20 @@ export class Stage {
           p = cam.clone().addScaledVector(f, 1.2); p.y = cam.y - 1.2;
         }
         const f = p.clone().sub(cam); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
-        this.placement = { p, f, eye: this.mode === 'slam' && this._floating ? cam.y : null, dist: Math.hypot(p.x - cam.x, p.z - cam.z), drop: cam.y - p.y };
+        this.placement = { p, f, eye: this.mode === 'slam' && this._floating ? cam.y : null, dist: Math.hypot(p.x - cam.x, p.z - cam.z), drop: cam.y - p.y, cam0: cam.clone(), offset: new THREE.Vector3() };
         this._lockTo(globe);
       }
-      const { p, f, eye } = this.placement;
-      globe.anchor.position.copy(p).addScaledVector(f, Math.max(0, r - 0.3)).add(new THREE.Vector3(0, r + 0.14, 0));
-      if (eye != null) globe.anchor.position.y = Math.max(globe.anchor.position.y, eye - 0.35); // floating placement: centre a little below eye level
+      const { p, f, eye, cam0, offset } = this.placement;
+      if (this.headset && cam0) {
+        // headsets: the globe floats in front of where you stood, its top about level with your eyes, clear of the floor
+        // (an easy arm's reach away, and you look slightly down onto it)
+        globe.anchor.position.copy(cam0).addScaledVector(f, 0.5 + r);
+        globe.anchor.position.y = Math.max(p.y + r + 0.05, cam0.y - 0.12 - r);
+      } else {
+        globe.anchor.position.copy(p).addScaledVector(f, Math.max(0, r - 0.3)).add(new THREE.Vector3(0, r + 0.14, 0));
+        if (eye != null) globe.anchor.position.y = Math.max(globe.anchor.position.y, eye - 0.35); // floating placement: centre a little below eye level
+      }
+      if (offset) globe.anchor.position.add(offset);
     } else if (this.mode === 'camera') {
       if (fresh || !this.placement) {
         const f = this.camera.getWorldDirection(new THREE.Vector3()); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
@@ -291,7 +342,7 @@ export class Stage {
     const turn = Math.atan2(f.x, f.z) - Math.atan2(old.f.x, old.f.z);
     const dist = Math.max(0.5, old.dist ?? 1.2);
     const p = cam.clone().addScaledVector(f, dist); p.y = cam.y - (old.drop ?? 1.2);
-    this.placement = { ...old, p, f, eye: old.eye != null ? cam.y : null };
+    this.placement = { ...old, p, f, eye: old.eye != null ? cam.y : null, cam0: cam.clone(), offset: new THREE.Vector3() };
     this.anchor?.delete?.(); this.anchor = null; // the old spatial anchor would pull the globe back to where it drifted
     this.place(globe, { fresh: false });
     return turn;
@@ -353,7 +404,8 @@ export class Stage {
       if (pose) this.reticle.matrix.fromArray(pose.transform.matrix);
       this.reticle.visible = !!pose && this.showReticle;
       this._updateGrab();
-      this.hands?.update(this.viewCamera);
+      this.hands?.update(this.viewCamera, dt);
+      this._updateBar();
     } else if (this.mode === 'slam' && this.slam) {
       // Placement point: a real surface if the engine has one under the screen centre,
       // otherwise where the view ray meets the floor plane (y = 0 at session start).

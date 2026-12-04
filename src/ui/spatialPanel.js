@@ -36,10 +36,25 @@ export class SpatialPanel {
     const pos = cam.getWorldPosition(new THREE.Vector3());
     const f = cam.getWorldDirection(new THREE.Vector3()); f.y = 0; if (f.lengthSq() < 1e-6) return; f.normalize();
     const right = new THREE.Vector3(-f.z, 0, f.x);
-    const want = pos.clone().addScaledVector(f, 1.0).addScaledVector(right, 0.62); want.y = pos.y - 0.16;
-    if (!this.placed || this.mesh.position.distanceTo(want) > 0.75) { this.target = want; this.placed = true; }
-    if (this.target) this.mesh.position.lerp(this.target, Math.min(1, dt * 3));
-    this.mesh.lookAt(pos.x, this.mesh.position.y, pos.z);
+    const pl = this.stage.placement;
+    if (pl?.cam0 && this.state !== 'placing' && this.state !== 'intro' && this.state !== 'boot') {
+      // once the globe is placed the menu has a fixed home: to the right of where you stood, turned to face you.
+      // It does not follow your head, and it is kept clear of the globe however big the globe is.
+      const pr = new THREE.Vector3(-pl.f.z, 0, pl.f.x);
+      const want = pl.cam0.clone().addScaledVector(pr, 1.15).addScaledVector(pl.f, 0.3); want.y = pl.cam0.y - 0.12;
+      const gc = this.globe.anchor.position; const clear = this.globe.radius + 0.7;
+      const out = want.clone().sub(gc); out.y = 0; const d = out.length();
+      if (this.globe.anchor.visible && d < clear) { if (d < 1e-4) out.copy(pr); want.addScaledVector(out.normalize(), clear - d); }
+      this.mesh.position.lerp(want, this.fixed ? Math.min(1, dt * 4) : 1); this.fixed = true;
+      this.mesh.lookAt(pl.cam0.x, this.mesh.position.y, pl.cam0.z);
+    } else {
+      // before that it waits straight ahead of you
+      this.fixed = false;
+      const want = pos.clone().addScaledVector(f, 1.1); want.y = pos.y - 0.1;
+      if (!this.placed || this.mesh.position.distanceTo(want) > 0.6) { this.target = want; this.placed = true; }
+      if (this.target) this.mesh.position.lerp(this.target, Math.min(1, dt * 3));
+      this.mesh.lookAt(pos.x, this.mesh.position.y, pos.z);
+    }
     this._point();
     if (this.dirty) { this.draw(); this.dirty = false; }
   }
