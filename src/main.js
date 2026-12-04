@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { loadEarthModel } from './scene/earthModel.js';
 import { Globe, dirFromLatLon } from './scene/globe.js';
 import { Stage, detectModes } from './ar/stage.js';
+import { Showcase } from './scene/showcase.js';
 import { Hud, clampDiameter } from './ui/hud.js';
 import { SpatialPanel } from './ui/spatialPanel.js';
 import { bindPointer } from './input.js';
@@ -18,6 +19,7 @@ const stage = new Stage(document.querySelector('#gl'), document.querySelector('#
 const audio = new AudioManager();
 const app = { state: 'boot', layer: 'sun', story: null, page: 0, events: [], view: null, metricsToken: 0, layerToken: 0 };
 let globe, modes, spatial, surface;
+const showcase = new Showcase();
 const HEADSET_DIAMETER = 1.2; // in a headset the globe is a thing you stand at and handle, not a wall
 const homeDiameter = () => (stage?.headset ? HEADSET_DIAMETER : HOME_DIAMETER);
 const HOME_DIAMETER = 2.4; // metres: the comfortable size the globe starts at and returns to after a story
@@ -70,6 +72,7 @@ async function boot() {
   surface = new Place({ imageSize: PROFILE.lite ? 512 : 1024 });
   stage.scene.add(surface.root);
   surface.onError = () => hud.setDetail('Aerial imagery unavailable — retrying');
+  stage.scene.add(showcase.group);
   spatial = new SpatialPanel(stage, globe, {
     story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f),
     home: () => setDiameter(homeDiameter()), front, repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
@@ -80,7 +83,7 @@ async function boot() {
       const tw = tweens[i]; tw.t = Math.min(tw.dur, tw.t + dt); tw.fn(tw.t / tw.dur);
       if (tw.t >= tw.dur) { tweens.splice(i, 1); tw.done(); }
     }
-    globe.update(dt, stage.viewCamera); spatial.update(dt); updateDetail(dt); updateSurface(dt);
+    globe.update(dt, stage.viewCamera); spatial.update(dt); showcase.update(dt, showcasePose()); updateDetail(dt); updateSurface(dt);
   });
   setDiameter(HOME_DIAMETER, true);
 
@@ -136,15 +139,26 @@ async function boot() {
     globe.spin.quaternion.premultiply(qa.clone().invert().multiply(q).multiply(qa)); globe.autoRotate = false;
   });
   stage.on('poke', (tip, commit) => {
-    if (!handsOn() || app.state !== 'explore' || globe.beaconsShown < 0.5) return false;
+    if (!handsOn() || (app.state !== 'explore' && app.state !== 'probe') || globe.beaconsShown < 0.5) return false;
+    // the nearest thing under the fingertip wins: a story marker, the station or a satellite (generous targets: fingers are blunt)
+    let best = null, bestD = Infinity; const take = (d, limit, fn) => { if (d < limit && d < bestD) { bestD = d; best = fn; } };
     const c = new THREE.Vector3(), sc = new THREE.Vector3();
     for (const o of globe.pickables) {
       if (o.userData.pick?.type !== 'story') continue;
       o.getWorldPosition(c); o.getWorldScale(sc);
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-      if (tip.distanceTo(c) < o.geometry.boundingSphere.radius * sc.x + 0.004) { if (commit) openStory(o.userData.pick.id); return true; }
+      // anywhere along the marker counts, from its base on the surface up to the gem
+      const base = o.parent.getWorldPosition(new THREE.Vector3()); const top = c.clone().add(c.clone().sub(base));
+      const near = new THREE.Line3(base, top).closestPointToPoint(tip, true, new THREE.Vector3());
+      take(tip.distanceTo(near), Math.max(0.032, o.geometry.boundingSphere.radius * sc.x * 0.6), () => openStory(o.userData.pick.id));
     }
-    return false;
+    if (globe.iss.visible) take(tip.distanceTo(globe.iss.getWorldPosition(c)), Math.max(0.04, 0.07 * globe.radius), openIss);
+    if (globe.satPoints.visible) {
+      const local = globe.spin.worldToLocal(tip.clone()); const pos = globe.satPoints.geometry.attributes.position; const lim = 0.03 / globe.radius;
+      for (let i = 0; i < pos.count; i++) { const d = Math.hypot(pos.getX(i) - local.x, pos.getY(i) - local.y, pos.getZ(i) - local.z); if (d < lim) take(d * globe.radius, 0.03, () => openSat(i)); }
+    }
+    if (best && commit) best();
+    return !!best;
   });
   stage.on('sessionend', () => { audio.stopAll(); location.reload(); });
 
@@ -229,9 +243,9 @@ function begin() {
   globe.showBeacons(true);
   globe.showEvents(true);
   let satsPref = '1'; try { satsPref = localStorage.getItem('earthxr:sats') ?? '1'; } catch { /* blocked */ }
-  setSats(satsPref === '1');
   setLayer(app.layer);
   setState('explore');
+  setSats(satsPref === '1'); // after the state change: satellites are held back until exploring starts
   // when the phone tracker loses the room and finds it again, the globe has usually moved: offer the fix
   clearInterval(app.driftWatch); let lost = false;
   app.driftWatch = setInterval(() => {
@@ -271,6 +285,24 @@ function front() {
   if (app.frontTimer) return;
   spatial.note = 'Look where you want the globe…'; spatial.markDirty();
   app.frontTimer = setTimeout(() => { app.frontTimer = null; spatial.note = ''; stage.place(globe, { fresh: true }); audio.play(UI_SFX.reset, 0.4); spatial.markDirty(); }, 2500);
+}
+
+/** Where the spacecraft close-up floats: to the left of the globe in a headset, top-left of the view on a screen. */
+function showcasePose() {
+  const cam = stage.viewCamera; const camPos = cam.getWorldPosition(new THREE.Vector3());
+  const pl = stage.placement;
+  if (stage.headset && pl?.cam0) {
+    const left = new THREE.Vector3(pl.f.z, 0, -pl.f.x); const r = globe.radius;
+    const pos = globe.anchor.position.clone().addScaledVector(left, r + 0.42).addScaledVector(pl.f, -r * 0.5); pos.y = pl.cam0.y - 0.15;
+    const m = new THREE.Matrix4().lookAt(camPos, pos, new THREE.Vector3(0, 1, 0)); // upright, facing the viewer
+    return { pos, quat: new THREE.Quaternion().setFromRotationMatrix(m), size: 0.55 };
+  }
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize(); const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).normalize();
+  const half = Math.tan(((cam.fov ?? 50) * Math.PI) / 360); const aspect = cam.aspect ?? 1; const wide = aspect > 1;
+  const size = half * (wide ? 0.78 : 0.56 * aspect);
+  const pos = camPos.clone().add(fwd).addScaledVector(right, -half * aspect * (wide ? 0.6 : 0.42)).addScaledVector(up, half * (wide ? 0.05 : 0.42));
+  return { pos, quat: cam.getWorldQuaternion(new THREE.Quaternion()), size };
 }
 
 function setDiameter(d, snap) {
@@ -655,13 +687,14 @@ function closePanel(silent) {
     }
     if (app.prevLayer && app.prevLayer !== app.layer) setLayer(app.prevLayer);
   }
-  globe.setProbe(null); globe.setSatTrack(null);
+  globe.setProbe(null); globe.setSatTrack(null); showcase.hide();
   app.view = null;
   setState('explore');
 }
 
 function openProbe(hit) {
   if (app.state === 'story') return;
+  showcase.hide();
   audio.play(UI_SFX.next, 0.4);
   app.probe = hit;
   globe.setProbe(hit.dir ?? null);
@@ -683,6 +716,8 @@ function openSat(index) {
   audio.play(UI_SFX.next, 0.4);
   app.probe = { sat: s }; globe.setProbe(null);
   globe.setSatTrack(sats.track(s), s.group.color);
+  const fix = sats.locate(s);
+  showcase.show(fix?.altitude > 20000 ? 'geo' : s.group.id === 'weather' ? 'weather' : 'eo', s.group.color);
   hud.setMinimised(false); setState('probe'); app.metricsToken++;
   showSat();
 }
@@ -705,7 +740,7 @@ function showSat() {
 function openIss() {
   if (app.state === 'story' || !app.iss) return;
   audio.play(UI_SFX.next, 0.4);
-  app.probe = { iss: true }; globe.setProbe(null);
+  app.probe = { iss: true }; globe.setProbe(null); globe.setSatTrack(null); showcase.show('iss', '#ffffff');
   hud.setMinimised(false); setState('probe'); app.metricsToken++;
   showIss();
 }
@@ -739,6 +774,6 @@ function showProbe(metrics) {
 }
 
 // debugging / automation hooks
-window.earthar = { app, stage, audio, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
+window.earthar = { app, stage, audio, openIss, showcase, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
 
 boot().catch((e) => { console.error(e); hud.setBoot(1, 'Could not load the planet — please reload'); });

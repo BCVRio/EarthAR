@@ -564,7 +564,7 @@ export class Globe {
     const targets = [];
     if (beacons && this.beaconsShown > 0.5) targets.push(...this.pickables);
     if (beacons && this.iss.visible) targets.push(this.issHit);
-    if (beacons && this.satPoints.visible) { raycaster.params.Points.threshold = 0.03 * this.radius * Math.max(this.markerScale ?? 1, 0.3); targets.push(this.satPoints); }
+    if (beacons && this.satPoints.visible) { raycaster.params.Points.threshold = 0.03 * this.radius; targets.push(this.satPoints); }
     if (earth) targets.push(this.earth);
     const hits = raycaster.intersectObjects(targets, false);
     if (!hits.length) return null;
@@ -630,12 +630,13 @@ export class Globe {
       const t = (this.time * 0.8) % 1; const p = this.probePin.userData.pulse;
       p.scale.setScalar(0.035 + t * 0.11); p.material.opacity = 0.8 * (1 - t);
     }
-    this.satMat.size = 0.022 * Math.max(ms, 0.2);
-    for (const l of this.satLabels.children) l.scale.setScalar(1).multiply(_labelBase).multiplyScalar(Math.max(ms, 0.3));
+    // spacecraft keep their true size on the globe, so you can walk right up to them
+    this.satMat.size = 0.022;
+    for (const l of this.satLabels.children) l.scale.setScalar(1).multiply(_labelBase).multiplyScalar(Math.max(ms, 0.45));
     if (this.iss.visible) {
       if (this._issT < 1) { this._issT = Math.min(1, this._issT + dt / this._issDur); this.iss.position.lerpVectors(this._issFrom, this._issTo, this._issT).setLength(this._issTo.length()); }
       this.iss.lookAt(this.spin.localToWorld(new THREE.Vector3())); // keep it level with the surface below
-      this.iss.scale.setScalar(Math.max(ms, 0.25));
+      this.iss.scale.setScalar(1);
     }
     for (const ring of this.rings.children) ring.userData.pivot.rotation.z += dt * 0.25;
     this.rings.rotation.y += dt * 0.03;

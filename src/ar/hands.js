@@ -57,15 +57,15 @@ export class Hands {
     this.pokeAt = 0;
   }
   /** True if hand i's current pinch has turned into a drag (so its "select" should be ignored). */
-  dragged(i) { return !!this.hands[i]?.wasDrag; }
+  dragged(i) { const h = this.hands[i]; return !!h?.wasDrag && (h.pinching || performance.now() - (h.dragEnd ?? 0) < 400); }
 
   update(camera, dt = 1 / 72) {
     const a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4();
     for (const [i, h] of this.hands.entries()) {
       const J = h.hand.joints; const wrist = J?.wrist;
-      h.tracked = !!wrist && wrist.visible !== false && Object.keys(J).length > 20;
+      h.tracked = h.hand.visible !== false && !!wrist && wrist.visible !== false && Object.keys(J).length > 20;
       h.bones.visible = h.caps.visible = h.tracked;
-      if (!h.tracked) { h.pinching = h.dragging = false; h.touchDir = null; continue; }
+      if (!h.tracked) { h.pinching = h.dragging = h.wasDrag = false; h.touchDir = null; h.touchFrames = h.pokeFrames = 0; continue; }
       BONES.forEach(([ja, jb], k) => {
         const A = J[ja], B = J[jb]; if (!A || !B) return;
         A.getWorldPosition(a); B.getWorldPosition(b);
@@ -92,7 +92,7 @@ export class Hands {
         h.pinching = true; h.dragging = false; h.wasDrag = false; h.start.copy(h.at); h.last.copy(h.at);
         // a pinch that begins while pointing at the menu belongs to the menu
         h.blocked = !!this.on.blocked?.(i);
-      } else if (h.pinching && d > PINCH_OFF) { h.pinching = false; h.dragging = false; }
+      } else if (h.pinching && d > PINCH_OFF) { h.pinching = false; h.dragging = false; h.dragEnd = performance.now(); }
       h.mat.uniforms.uGlow.value += ((h.pinching ? 0.9 : 0) - h.mat.uniforms.uGlow.value) * 0.3;
       if (h.pinching && !h.blocked && !h.dragging && h.at.distanceTo(h.start) > DRAG_START) { h.dragging = true; h.wasDrag = true; h.last.copy(h.at); }
     }
@@ -104,7 +104,7 @@ export class Hands {
       const v = drag[1].at.clone().sub(drag[0].at); const dist = v.length(); const yaw = Math.atan2(v.x, v.z);
       const mid = drag[0].at.clone().add(drag[1].at).multiplyScalar(0.5);
       if (this._twoDist) {
-        this.on.move?.(mid.clone().sub(this._twoMid)); // carried along with the hands
+        const step = mid.clone().sub(this._twoMid); if (step.length() < 0.1) this.on.move?.(step); // carried along with the hands (a tracking glitch never throws it)
         this.on.scale?.(THREE.MathUtils.clamp(dist / this._twoDist, 0.9, 1.1));
         let dy = yaw - this._twoYaw; if (dy > Math.PI) dy -= 2 * Math.PI; else if (dy < -Math.PI) dy += 2 * Math.PI;
         if (Math.abs(dy) < 0.3) this.on.rotate?.(dy, 0);
@@ -114,7 +114,7 @@ export class Hands {
       this._twoDist = null; this._twoYaw = null; this._twoMid = null;
       const h = drag[0];
       if (h?.dragging) {
-        const delta = h.at.clone().sub(h.last);
+        const delta = h.at.clone().sub(h.last); if (delta.length() > 0.08) delta.set(0, 0, 0);
         const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
         this.on.rotate?.(delta.dot(right) * 2.4, -delta.y * 2.4);
       }
@@ -125,19 +125,20 @@ export class Hands {
 
   /** Bare-hand contact with the globe: a hand run across it spins it, two hands on it carry it, a fingertip on a marker opens it. */
   _touch(dt, pinchBusy) {
-    const g = pinchBusy ? null : this.on.sphere?.();
+    const sphere = this.on.sphere?.(); const g = pinchBusy ? null : sphere; // a pinch-drag pauses touch-spin, but never the other hand's fingertip
     const a = new THREE.Vector3(); const touching = [];
     for (const h of this.hands) {
-      let dir = null, best = Infinity;
+      let dir = null, best = Infinity, joint = null;
       if (g && h.tracked && !h.pinching) {
         for (const name of TIPS) {
           const j = h.hand.joints[name]; if (!j) continue;
           j.getWorldPosition(a); const d = a.distanceTo(g.c) - g.r;
-          if (d < best) { best = d; if (d < 0.004 && d > -Math.max(0.12, g.r * 0.35)) dir = a.clone().sub(g.c).normalize(); } // has to actually press in, not just brush past
+          if (d < best) { best = d; joint = name; if (d < 0.004 && d > -Math.max(0.12, g.r * 0.35)) dir = a.clone().sub(g.c).normalize(); } // has to actually press in, not just brush past
         }
       }
       h.touchFrames = dir ? (h.touchFrames ?? 0) + dt : 0;
       if (h.touchFrames < 0.06) dir = null; // a moment of steady contact before it counts
+      if (joint !== h.touchJoint) { h.touchJoint = joint; h.touchDir = null; } // contact moved to another finger: start again rather than jump
       h.newDir = dir; if (dir) touching.push(h);
     }
     if (touching.length === 2) {
@@ -149,7 +150,7 @@ export class Hands {
     } else {
       this._holdMid = null;
       const h = touching[0];
-      if (h && h.touchDir) {
+      if (h && h.touchDir && h.newDir) {
         const q = new THREE.Quaternion().setFromUnitVectors(h.touchDir, h.newDir);
         const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
         if (ang > 1e-5 && ang < 0.6) {
@@ -167,7 +168,7 @@ export class Hands {
     }
     // a fingertip pressed onto a story marker
     this.pokeAt -= dt;
-    if (g && this.pokeAt <= 0) for (const h of this.hands) {
+    if (sphere && this.pokeAt <= 0) for (const h of this.hands) {
       // held on the marker for a beat, so brushing past one does not open it
       h.pokeFrames = h.tracked && !h.pinching && this.on.poke?.(h.tip, false) ? (h.pokeFrames ?? 0) + dt : 0;
       if (h.pokeFrames) this.fling.rate = 0; // a finger on a marker stops the globe coasting out from under it

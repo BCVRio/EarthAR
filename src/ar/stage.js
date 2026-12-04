@@ -145,6 +145,7 @@ export class Stage {
       domOverlay: { root: this.overlayRoot },
     });
     this.renderer.xr.setReferenceSpaceType('local');
+    this._setupControllers(); // before the session starts, so hands or controllers that connect straight away are not missed
     await this.renderer.xr.setSession(session);
     this.session = session;
     // Phones give us a DOM overlay (the 2D HUD keeps working). Headsets and
@@ -154,10 +155,10 @@ export class Stage {
     const viewer = await session.requestReferenceSpace('viewer');
     try { this.hitSource = await session.requestHitTestSource({ space: viewer }); } catch { this.hitSource = null; }
     session.addEventListener('end', () => { this.hitSource = null; this.session = null; this.handlers.sessionend?.(); });
-    this._setupControllers();
   }
 
   _setupControllers() {
+    if (this._ctlReady) return; this._ctlReady = true; // once: a second AR session reuses the same controllers, hands and grab bar
     const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
     for (let i = 0; i < 2; i++) {
       const c = this.renderer.xr.getController(i);
@@ -165,7 +166,7 @@ export class Stage {
       line.scale.z = 3; line.visible = false; c.add(line);
       c.userData = { line, squeezing: false, last: new THREE.Vector3() };
       c.addEventListener('connected', (e) => { c.userData.source = e.data; line.visible = e.data.targetRayMode === 'tracked-pointer'; });
-      c.addEventListener('disconnected', () => { line.visible = false; });
+      c.addEventListener('disconnected', () => { line.visible = false; c.userData.source = null; c.userData.squeezing = false; });
       c.addEventListener('select', () => {
         if (this.hasDomOverlay && c.userData.source?.targetRayMode === 'screen') return; // phone taps arrive as pointer events
         if (c.userData.source?.hand && this.hands?.dragged(i)) return; // that pinch was a drag, not a tap

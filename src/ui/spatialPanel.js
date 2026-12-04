@@ -66,6 +66,7 @@ export class SpatialPanel {
     this._side(pl);
     this._point();
     this._press(dt);
+    if (this._hv !== this.hover) { this.hover = this._hv; this.dirty = true; } // one comparison, so a hovering finger does not redraw the menu every frame
     if (this.dirty) { this.draw(); this.dirty = false; }
   }
 
@@ -83,7 +84,7 @@ export class SpatialPanel {
       const k = this._buttonAt(hit.uv);
       if (k >= 0) hover = k;
     });
-    if (hover !== this.hover) { this.hover = hover; this.dirty = true; }
+    this._hv = hover;
   }
   /** Fingertips work too: push an index finger through a button to press it. */
   _press(dt) {
@@ -91,11 +92,11 @@ export class SpatialPanel {
     const hs = this.stage.hands?.hands ?? []; const l = new THREE.Vector3();
     hs.forEach((h, i) => {
       const z = (this._z ??= [])[i];
-      if (!h.tracked) { this._z[i] = null; return; }
+      if (!h.tracked || h.pinching) { this._z[i] = null; return; } // a pinch is a ray select, not a press
       this.mesh.worldToLocal(l.copy(h.tip)); this._z[i] = null;
       if (Math.abs(l.x) < 0.5 && Math.abs(l.y) < 0.375 && l.z > -0.08 && l.z < 0.12) {
         const k = this._buttonAt({ x: l.x + 0.5, y: l.y / 0.75 + 0.5 });
-        if (k >= 0 && k !== this.hover) { this.hover = k; this.dirty = true; }
+        if (k >= 0) this._hv = k;
         if (z != null && z > 0.01 && l.z <= 0.01 && this.pressWait === 0 && k >= 0) { this.buttons[k].fn(); this.pressWait = 0.6; this.dirty = true; }
         this._z[i] = l.z; return;
       }
@@ -116,8 +117,8 @@ export class SpatialPanel {
     const show = !!pl?.cam0 && (this.state === 'explore' || this.state === 'placed') && this.globe.anchor.visible && !window.earthar?.app?.surface;
     this.side.visible = show; if (!show) return;
     const pr = new THREE.Vector3(-pl.f.z, 0, pl.f.x);
-    const want = pl.cam0.clone().addScaledVector(pr, -0.7).addScaledVector(pl.f, 0.45); want.y = pl.cam0.y - 0.4;
-    const gc = this.globe.anchor.position; const clear = this.globe.radius + 0.3;
+    const want = pl.cam0.clone().addScaledVector(pr, -1.0).addScaledVector(pl.f, 0.15); want.y = pl.cam0.y - 0.5; // well out of the way of a hand reaching for the globe
+    const gc = this.globe.anchor.position; const clear = this.globe.radius + 0.45;
     const out = want.clone().sub(gc); out.y = 0; const d = out.length();
     if (d < clear) want.addScaledVector(d < 1e-4 ? pr.clone().negate() : out.normalize(), clear - d);
     this.side.position.copy(want); this.side.lookAt(pl.cam0.x, want.y + 0.25, pl.cam0.z);
