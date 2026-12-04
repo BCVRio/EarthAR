@@ -83,7 +83,8 @@ async function boot() {
       const tw = tweens[i]; tw.t = Math.min(tw.dur, tw.t + dt); tw.fn(tw.t / tw.dur);
       if (tw.t >= tw.dur) { tweens.splice(i, 1); tw.done(); }
     }
-    globe.update(dt, stage.viewCamera); spatial.update(dt); showcase.update(dt, showcasePose()); updateDetail(dt); updateSurface(dt);
+    globe.update(dt, stage.viewCamera); spatial.update(dt); if (showcase.target && !(app.state === 'probe' && (app.probe?.sat || app.probe?.iss))) { showcase.hide(); globe.setSatTrack(null); } // the close-up only lives while its own panel is open
+    showcase.update(dt, showcasePose()); updateDetail(dt); updateSurface(dt);
   });
   setDiameter(HOME_DIAMETER, true);
 
