@@ -1,8 +1,10 @@
 // A close-up of whatever spacecraft is selected: a model that floats beside the globe and turns slowly,
-// while the panel carries the writing. The station uses its real model; other satellites use one of three
-// representative builds (they show the kind of spacecraft, not the exact one).
+// while the panel carries the writing. The station has its own model; other satellites use one of three
+// representative models (Earth observation, polar weather, geostationary weather): they show the kind of
+// spacecraft, not the exact one.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { PROFILE } from '../profile.js';
 
 const foil = () => new THREE.MeshStandardMaterial({ color: '#d9a441', metalness: 0.85, roughness: 0.38, emissive: '#3a2a08', emissiveIntensity: 0.6 });
 const white = () => new THREE.MeshStandardMaterial({ color: '#e8eef2', metalness: 0.3, roughness: 0.55, emissive: '#20262a', emissiveIntensity: 0.5 });
@@ -72,14 +74,16 @@ export class Showcase {
   _model(kind) {
     if (this.models[kind]) return this.models[kind];
     const holder = new THREE.Group(); this.models[kind] = holder;
-    if (kind === 'iss') {
-      new GLTFLoader().loadAsync('assets/actors/iss.glb').then((gltf) => {
-        const m = gltf.scene; const box = new THREE.Box3().setFromObject(m); const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
-        const k = 0.95 / Math.max(size.x, size.y, size.z); m.scale.setScalar(k); m.position.set(-c.x * k, -c.y * k, -c.z * k);
-        m.traverse((o) => { if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ map: o.material.map }); });
-        holder.add(m);
-      }).catch(() => holder.add(build('eo')));
-    } else holder.add(build(kind));
+    // detailed models; the simple built-in shapes stand in on the lite profile or if a download fails
+    const file = kind === 'iss' ? 'iss' : `sat-${kind}`;
+    const fallback = () => holder.add(build(kind === 'iss' ? 'eo' : kind));
+    if (PROFILE.lite && kind !== 'iss') { fallback(); return holder; }
+    new GLTFLoader().loadAsync(`assets/actors/${file}.glb`).then((gltf) => {
+      const m = gltf.scene; const box = new THREE.Box3().setFromObject(m); const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+      const k = 0.95 / Math.max(size.x, size.y, size.z); m.scale.setScalar(k); m.position.set(-c.x * k, -c.y * k, -c.z * k);
+      m.traverse((o) => { if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ map: o.material.map }); }); // self-lit, like the station
+      holder.add(m);
+    }).catch(fallback);
     return holder;
   }
   /** kind: 'iss' | 'eo' | 'weather' | 'geo' */

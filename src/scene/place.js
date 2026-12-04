@@ -4,7 +4,7 @@
 // to stand a few tens of metres above the ground, so close in we switch to a local
 // "table" of real terrain: a disc showing aerial imagery of one place, from about
 // 500 km across down to about 100 m across. Imagery is requested as nested boxes
-// (each 8x wider than the last) so there is always something to show while finer
+// (each 4x wider than the last) so there is always something to show while finer
 // levels load, and so a descent can run continuously through the scales.
 //
 // Imagery: Esri World Imagery (export endpoint, keyless, CORS-enabled). It must be
@@ -13,8 +13,8 @@
 import * as THREE from 'three';
 
 const M_PER_DEG = 111320;
-const LEVELS = 4;
-const RATIO = 8;
+const LEVELS = 6;
+const RATIO = 4; // each level is 4x wider than the last: a gentle step in sharpness, so the joins between them do not show
 export const E_MAX = 480000; // metres per ground unit when fully zoomed out (matches the closest globe view)
 export const E_MIN = 55;     // about 110 m across: a camera roughly 50-100 m up
 
@@ -38,7 +38,7 @@ const FRAG = /* glsl */ `
   vec4 level(sampler2D t, vec3 box, float has, vec2 m) {
     vec2 uv = (m - box.xy) / (2.0 * box.z) + 0.5;
     vec2 e = min(uv, 1.0 - uv);
-    float inside = smoothstep(0.0, 0.09, min(e.x, e.y)) * has;  // wide feather: neighbouring levels differ in tone
+    float inside = smoothstep(0.0, 0.22, min(e.x, e.y)) * has;  // a very wide, soft feather: neighbouring levels differ in tone and sharpness
     return vec4(texture2D(t, clamp(uv, 0.0, 1.0)).rgb, inside);
   }
   void main() {
@@ -47,6 +47,8 @@ const FRAG = /* glsl */ `
     vec3 col = uHaze;
     vec4 c;
     // coarsest first, finer levels painted over wherever they have data
+    c = level(uTex[5], uBox[5], uHas[5], m); col = mix(col, c.rgb, c.a);
+    c = level(uTex[4], uBox[4], uHas[4], m); col = mix(col, c.rgb, c.a);
     c = level(uTex[3], uBox[3], uHas[3], m); col = mix(col, c.rgb, c.a);
     c = level(uTex[2], uBox[2], uHas[2], m); col = mix(col, c.rgb, c.a);
     c = level(uTex[1], uBox[1], uHas[1], m); col = mix(col, c.rgb, c.a);
@@ -164,13 +166,13 @@ export class Place {
       const w = l.want;
       if (!w || w.key === l.key || w.key === l.loading) continue;
       if (w.half > 8.5e6) continue; // wider than the map itself
-      if (!force && this.pending >= 3) continue;
+      if (!force && this.pending >= 4) continue;
       l.loading = w.key; this.pending++;
       const img = new Image(); img.crossOrigin = 'anonymous';
       img.onload = () => {
         this.pending--;
         if (l.loading !== w.key) return;
-        const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+        const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
         if (l.has) l.tex.dispose();
         Object.assign(l, { key: w.key, lat: w.lat, lon: w.lon, half: w.half, tex, has: 1, loading: null });
         this.uniforms.uTex.value[k] = tex; this.uniforms.uHas.value[k] = 1;
@@ -178,7 +180,7 @@ export class Place {
       };
       // The provider refuses requests finer than the imagery it holds for a place, so on
       // failure ask again for the same ground at half the pixel size before giving up.
-      let size = l.sizeFor === w.key ? l.size : (w.size ?? this.imageSize);
+      let size = l.sizeFor === w.key ? l.size : (w.size ?? (k === 0 ? Math.min(2048, this.imageSize * 2) : this.imageSize)); // the level under your nose is fetched at double resolution
       img.onerror = () => {
         if (l.loading === w.key && size > 128) { size = Math.round(size / 2); img.src = imageUrl(w.lat, w.lon, w.half, size); return; }
         this.pending--; l.loading = null; l.failedAt = this.time; l.failedKey = w.key; this.onError?.();

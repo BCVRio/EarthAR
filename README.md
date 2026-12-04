@@ -245,4 +245,7 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
   pinch to resize, "Bring in front of me", "Lock globe here"). Once locked it cannot be resized; the floating
   "Re-place globe" button on your left (or the Globe tab) unlocks it again.
 - Menu buttons can be pressed by pushing an index fingertip through them, as well as by pointing and pinching.
+- Satellites and the station keep their size as you approach (story markers still shrink). Touch one with a fingertip,
+  or point and pinch, to open its close-up: a turning model beside the globe (`src/scene/showcase.js`) plus its panel.
+  The three satellite models (`public/assets/actors/sat-*.glb`) are representative of a type, not exact replicas.
 - In a story the map sits below eye level and only turns; it cannot be tipped over or flipped in a headset.
