@@ -35,7 +35,7 @@ const FRAG = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
-const PINCH_ON = 0.018, PINCH_OFF = 0.034, DRAG_START = 0.022;
+const PINCH_ON = 0.014, PINCH_OFF = 0.034, DRAG_START = 0.04;
 
 export class Hands {
   /** @param {THREE.WebGLRenderer} renderer  @param {THREE.Scene} scene  @param {object} on  { rotate(dx,dy), scale(f), blocked(i) } */
@@ -116,7 +116,7 @@ export class Hands {
       if (h?.dragging) {
         const delta = h.at.clone().sub(h.last);
         const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-        this.on.rotate?.(delta.dot(right) * 4.5, -delta.y * 4.5);
+        this.on.rotate?.(delta.dot(right) * 2.4, -delta.y * 2.4);
       }
     }
     for (const h of this.hands) h.last.copy(h.at);
@@ -133,9 +133,11 @@ export class Hands {
         for (const name of TIPS) {
           const j = h.hand.joints[name]; if (!j) continue;
           j.getWorldPosition(a); const d = a.distanceTo(g.c) - g.r;
-          if (d < best) { best = d; if (d < 0.02 && d > -Math.max(0.12, g.r * 0.35)) dir = a.clone().sub(g.c).normalize(); }
+          if (d < best) { best = d; if (d < 0.004 && d > -Math.max(0.12, g.r * 0.35)) dir = a.clone().sub(g.c).normalize(); } // has to actually press in, not just brush past
         }
       }
+      h.touchFrames = dir ? (h.touchFrames ?? 0) + dt : 0;
+      if (h.touchFrames < 0.06) dir = null; // a moment of steady contact before it counts
       h.newDir = dir; if (dir) touching.push(h);
     }
     if (touching.length === 2) {
@@ -151,19 +153,25 @@ export class Hands {
         const q = new THREE.Quaternion().setFromUnitVectors(h.touchDir, h.newDir);
         const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
         if (ang > 1e-5 && ang < 0.6) {
+          q.slerp(new THREE.Quaternion(), 0.3); // a little heavier than the hand, so it feels like a weighty object
           this.on.spin?.(q);
           this.fling.axis.set(q.x, q.y, q.z).normalize(); if (q.w < 0) this.fling.axis.negate();
-          this.fling.rate = this.fling.rate * 0.6 + (ang / dt) * 0.4;
+          this.fling.rate = Math.min(1.4, this.fling.rate * 0.7 + (ang / dt) * 0.15);
         }
       } else if (!h && this.fling.rate > 0.02) {
         // let go: it keeps turning and eases to rest
         this.on.spin?.(new THREE.Quaternion().setFromAxisAngle(this.fling.axis, this.fling.rate * dt));
-        this.fling.rate *= Math.exp(-dt * 1.6);
+        this.fling.rate *= Math.exp(-dt * 3);
       } else if (h) this.fling.rate = 0;
       for (const x of this.hands) x.touchDir = x.newDir;
     }
     // a fingertip pressed onto a story marker
     this.pokeAt -= dt;
-    if (g && this.pokeAt <= 0) for (const h of this.hands) if (h.tracked && !h.pinching && this.on.poke?.(h.tip)) { this.pokeAt = 1.5; break; }
+    if (g && this.pokeAt <= 0) for (const h of this.hands) {
+      // held on the marker for a beat, so brushing past one does not open it
+      h.pokeFrames = h.tracked && !h.pinching && this.on.poke?.(h.tip, false) ? (h.pokeFrames ?? 0) + dt : 0;
+      if (h.pokeFrames) this.fling.rate = 0; // a finger on a marker stops the globe coasting out from under it
+      if (h.pokeFrames >= 0.2 && this.on.poke?.(h.tip, true)) { h.pokeFrames = 0; this.pokeAt = 1.5; break; }
+    }
   }
 }

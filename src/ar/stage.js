@@ -187,7 +187,7 @@ export class Stage {
       move: (d) => this.handlers.grabmove?.(d),
       sphere: () => this.handlers.touchsphere?.(),
       spin: (q) => this.handlers.touchspin?.(q),
-      poke: (p) => this.handlers.poke?.(p),
+      poke: (p, commit) => this.handlers.poke?.(p, commit),
       blocked: (i) => this._barHit(i) || !!this.uiHit?.(this.rayOf(i)),
     });
     // a grab bar under the globe: take hold of it (pinch or trigger) and carry the globe somewhere else

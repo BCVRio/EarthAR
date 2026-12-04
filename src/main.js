@@ -72,7 +72,7 @@ async function boot() {
   surface.onError = () => hud.setDetail('Aerial imagery unavailable — retrying');
   spatial = new SpatialPanel(stage, globe, {
     story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f),
-    home: () => setDiameter(homeDiameter()), repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
+    home: () => setDiameter(homeDiameter()), front, repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
     muted: () => audio.muted, sound: (on) => audio.setMuted(!on), exit: () => stage.end(),
   });
   stage.onFrame((dt) => {
@@ -124,24 +124,25 @@ async function boot() {
   // grip (controllers) or pinch (hands): turn and resize the globe; down at a place, look around it and zoom
   stage.on('grabrotate', (dx, dy) => { if (app.flying) return; if (app.surface) orbitSurface(dx, stage.headset ? 0 : dy * 0.8); // in a headset the map only turns: it can never tip over or flip
     else globe.rotateBy(dx, dy, stage.viewCamera); });
-  stage.on('grabscale', (f) => { if (app.flying) return; if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
+  stage.on('grabscale', (f) => { if (app.flying) return; if (stage.headset && !app.surface && app.state !== 'placing') return; // in a headset the size is set while placing, then locked
+    if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
   stage.uiHit = (ray) => spatial.hits(ray);
   // bare hands on the globe
-  const handsOn = () => !app.surface && !app.flying && globe.anchor.visible && app.state !== 'placing';
+  const handsOn = () => !app.surface && !app.flying && globe.anchor.visible && (stage.headset || app.state !== 'placing');
   stage.on('grabmove', (d) => { if (handsOn()) { stage.nudge(globe, d); spatial.markDirty(); } });
   stage.on('touchsphere', () => (handsOn() ? { c: globe.anchor.getWorldPosition(new THREE.Vector3()), r: globe.radius } : null));
   stage.on('touchspin', (q) => {
     const qa = globe.anchor.getWorldQuaternion(new THREE.Quaternion());
     globe.spin.quaternion.premultiply(qa.clone().invert().multiply(q).multiply(qa)); globe.autoRotate = false;
   });
-  stage.on('poke', (tip) => {
+  stage.on('poke', (tip, commit) => {
     if (!handsOn() || app.state !== 'explore' || globe.beaconsShown < 0.5) return false;
     const c = new THREE.Vector3(), sc = new THREE.Vector3();
     for (const o of globe.pickables) {
       if (o.userData.pick?.type !== 'story') continue;
       o.getWorldPosition(c); o.getWorldScale(sc);
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-      if (tip.distanceTo(c) < o.geometry.boundingSphere.radius * sc.x + 0.012) { openStory(o.userData.pick.id); return true; }
+      if (tip.distanceTo(c) < o.geometry.boundingSphere.radius * sc.x + 0.004) { if (commit) openStory(o.userData.pick.id); return true; }
     }
     return false;
   });
@@ -180,7 +181,11 @@ async function start(kind) {
     try { await stage.start(next); } catch { await stage.start('viewer'); }
   }
   spatial.setEnabled(stage.mode === 'webxr' && !stage.hasDomOverlay);
-  if (stage.headset) { setDiameter(HEADSET_DIAMETER, true); globe.anchor.visible = false; } // nothing looming overhead while you choose a spot
+  if (stage.headset) {
+    // headsets: the globe appears straight away, within reach, and stays adjustable (size, position) until you lock it
+    setDiameter(HEADSET_DIAMETER, true); stage.place(globe, { fresh: true }); globe.anchor.visible = true; globe.reveal(); globe._sunTarget = 1;
+    stage.showReticle = false; setState('placing'); return;
+  }
   if (stage.tracked) {
     stage.showReticle = !stage.headset;
     setState('placing');
@@ -208,7 +213,7 @@ function coachPlacement() {
 }
 
 function place() {
-  stage.place(globe, { fresh: true });
+  if (!stage.headset) stage.place(globe, { fresh: true }); // a headset globe is already where you put it
   stage.showReticle = false;
   globe.anchor.visible = true;
   globe.reveal();
@@ -240,6 +245,7 @@ function reset() {
   audio.play(UI_SFX.reset, 0.6);
   if (app.state === 'story' || app.state === 'probe') closePanel(true);
   leaveSurface();
+  if (stage.headset) { const was = app.state; setState('placing'); app.resume = was === 'explore' || was === 'story' || was === 'probe'; return; } // unlock: move and resize it, then lock again
   if (stage.tracked) {
     globe.anchor.visible = false; stage.showReticle = !stage.headset;
     const was = app.state; setState('placing'); app.resume = was === 'explore';
@@ -258,6 +264,13 @@ function repin() {
   audio.play(UI_SFX.reset, 0.4);
   spatial?.markDirty();
   hud.toast('Globe re-pinned in front of you. Hold the button to place it somewhere new.');
+}
+
+/** Headsets: after a short pause (time to look away from the menu) put the globe in front of wherever you are looking. */
+function front() {
+  if (app.frontTimer) return;
+  spatial.note = 'Look where you want the globe…'; spatial.markDirty();
+  app.frontTimer = setTimeout(() => { app.frontTimer = null; spatial.note = ''; stage.place(globe, { fresh: true }); audio.play(UI_SFX.reset, 0.4); spatial.markDirty(); }, 2500);
 }
 
 function setDiameter(d, snap) {

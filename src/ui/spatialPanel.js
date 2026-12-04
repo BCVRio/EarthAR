@@ -23,10 +23,18 @@ export class SpatialPanel {
       const c = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.011, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }));
       c.renderOrder = 11; c.visible = false; stage.scene.add(c); return c;
     });
+    // a floating button on the other side of you: unlock the globe to move and resize it
+    const sc = document.createElement('canvas'); sc.width = 640; sc.height = 160; const sg = sc.getContext('2d');
+    sg.beginPath(); sg.roundRect(4, 4, 632, 152, 76); sg.fillStyle = 'rgba(5,15,24,0.92)'; sg.fill(); sg.strokeStyle = 'rgba(120,220,255,0.7)'; sg.lineWidth = 4; sg.stroke();
+    sg.fillStyle = '#e9f8ff'; sg.font = `600 44px ${DISPLAY}`; sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.fillText('⌖  RE-PLACE GLOBE', 320, 82);
+    const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+    this.side = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshBasicMaterial({ map: st, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    this.side.renderOrder = 10; this.side.visible = false; stage.scene.add(this.side);
+    this.note = '';
     this.buttons = []; this.state = 'boot'; this.enabled = false; this.dirty = true; this.placed = false;
     this.tab = 'stories'; this.hover = -1;
   }
-  setEnabled(on) { this.enabled = on; this.mesh.visible = on; this.dirty = true; if (!on) for (const c of this.cursors) c.visible = false; }
+  setEnabled(on) { this.enabled = on; this.mesh.visible = on; if (!on) this.side.visible = false; this.dirty = true; if (!on) for (const c of this.cursors) c.visible = false; }
   setState(s) { this.state = s; this.dirty = true; }
   markDirty() { this.dirty = true; }
 
@@ -37,7 +45,7 @@ export class SpatialPanel {
     const f = cam.getWorldDirection(new THREE.Vector3()); f.y = 0; if (f.lengthSq() < 1e-6) return; f.normalize();
     const right = new THREE.Vector3(-f.z, 0, f.x);
     const pl = this.stage.placement;
-    if (pl?.cam0 && this.state !== 'placing' && this.state !== 'intro' && this.state !== 'boot') {
+    if (pl?.cam0) {
       // once the globe is placed the menu has a fixed home: to the right of where you stood, turned to face you.
       // It does not follow your head, and it is kept clear of the globe however big the globe is.
       const pr = new THREE.Vector3(-pl.f.z, 0, pl.f.x);
@@ -55,7 +63,9 @@ export class SpatialPanel {
       if (this.target) this.mesh.position.lerp(this.target, Math.min(1, dt * 3));
       this.mesh.lookAt(pos.x, this.mesh.position.y, pos.z);
     }
+    this._side(pl);
     this._point();
+    this._press(dt);
     if (this.dirty) { this.draw(); this.dirty = false; }
   }
 
@@ -75,16 +85,52 @@ export class SpatialPanel {
     });
     if (hover !== this.hover) { this.hover = hover; this.dirty = true; }
   }
+  /** Fingertips work too: push an index finger through a button to press it. */
+  _press(dt) {
+    this.pressWait = Math.max(0, (this.pressWait ?? 0) - dt);
+    const hs = this.stage.hands?.hands ?? []; const l = new THREE.Vector3();
+    hs.forEach((h, i) => {
+      const z = (this._z ??= [])[i];
+      if (!h.tracked) { this._z[i] = null; return; }
+      this.mesh.worldToLocal(l.copy(h.tip)); this._z[i] = null;
+      if (Math.abs(l.x) < 0.5 && Math.abs(l.y) < 0.375 && l.z > -0.08 && l.z < 0.12) {
+        const k = this._buttonAt({ x: l.x + 0.5, y: l.y / 0.75 + 0.5 });
+        if (k >= 0 && k !== this.hover) { this.hover = k; this.dirty = true; }
+        if (z != null && z > 0.01 && l.z <= 0.01 && this.pressWait === 0 && k >= 0) { this.buttons[k].fn(); this.pressWait = 0.6; this.dirty = true; }
+        this._z[i] = l.z; return;
+      }
+      if (!this.side.visible) return;
+      this.side.worldToLocal(l.copy(h.tip));
+      if (Math.abs(l.x) < 0.18 && Math.abs(l.y) < 0.045 && l.z > -0.08 && l.z < 0.12) {
+        if (z != null && z > 0.01 && l.z <= 0.01 && this.pressWait === 0) { this.a.reset(); this.pressWait = 0.6; }
+        this._z[i] = l.z;
+      }
+    });
+  }
   _buttonAt(uv) {
     const x = uv.x * W, y = (1 - uv.y) * H;
     return this.buttons.findIndex((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
   }
-  /** True when the ray lands on the panel at all. */
-  hits(raycaster) { return this.enabled && raycaster.intersectObject(this.mesh, false).length > 0; }
+  /** The floating re-place button: on your left once the globe is locked, clear of the globe. */
+  _side(pl) {
+    const show = !!pl?.cam0 && (this.state === 'explore' || this.state === 'placed') && this.globe.anchor.visible && !window.earthar?.app?.surface;
+    this.side.visible = show; if (!show) return;
+    const pr = new THREE.Vector3(-pl.f.z, 0, pl.f.x);
+    const want = pl.cam0.clone().addScaledVector(pr, -0.7).addScaledVector(pl.f, 0.45); want.y = pl.cam0.y - 0.4;
+    const gc = this.globe.anchor.position; const clear = this.globe.radius + 0.3;
+    const out = want.clone().sub(gc); out.y = 0; const d = out.length();
+    if (d < clear) want.addScaledVector(d < 1e-4 ? pr.clone().negate() : out.normalize(), clear - d);
+    this.side.position.copy(want); this.side.lookAt(pl.cam0.x, want.y + 0.25, pl.cam0.z);
+    const hot = [0, 1].some((i) => this.stage.controllers?.[i]?.userData.source && this.stage.rayOf(i).intersectObject(this.side, false).length);
+    this.side.scale.setScalar(hot ? 1.12 : 1);
+  }
+  /** True when the ray lands on the panel (or the floating button) at all. */
+  hits(raycaster) { return this.enabled && (raycaster.intersectObject(this.mesh, false).length > 0 || (this.side.visible && raycaster.intersectObject(this.side, false).length > 0)); }
 
   /** @returns true when the ray hit the panel (even between buttons). */
   handleSelect(raycaster) {
     if (!this.enabled) return false;
+    if (this.side.visible && raycaster.intersectObject(this.side, false).length) { this.a.reset(); return true; }
     const hit = raycaster.intersectObject(this.mesh, false)[0];
     if (!hit?.uv) return false;
     const k = this._buttonAt(hit.uv);
@@ -137,10 +183,15 @@ export class SpatialPanel {
     g.fillStyle = '#e9f8ff'; g.font = `600 46px ${DISPLAY}`; g.fillText(v.title, PAD, 122, W - PAD * 2);
     const body = (text) => { g.font = '30px system-ui'; g.fillStyle = '#c6dfea'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; this.wrap(text, PAD, 210, W - PAD * 2, 42, 6); };
     if (this.state === 'placing') {
-      body('Look at the floor or a table, then point at the button below and pinch your thumb and finger together (or pull the trigger).');
-      this.btn(PAD, 470, 520, 110, 'Place globe', () => this.a.place(), { on: true });
+      body(this.note || 'Set up your globe. Drag the bar underneath it (or hold it with both hands) to move it. Pinch with both hands and pull apart to resize it, or use the buttons. Lock it when you are happy.');
+      const d = this.globe.radius * 2; const bw = (W - PAD * 2 - 2 * 14) / 3;
+      this.label(`Globe size · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across`, PAD, 470);
+      this.btn(PAD, 488, bw, 100, 'Smaller', () => this.a.scale(1 / 1.25));
+      this.btn(PAD + bw + 14, 488, bw, 100, 'Bigger', () => this.a.scale(1.25));
+      this.btn(PAD + 2 * (bw + 14), 488, bw, 100, 'Bring in front of me', () => this.a.front(), { small: true });
+      this.btn(PAD, 640, 520, 110, 'Lock globe here', () => this.a.place(), { on: true });
     } else if (this.state === 'placed') {
-      body('Pinch and drag in the air to turn the globe. Pinch with both hands and pull them apart to make it bigger, up to the size of a building. Point and pinch to choose things.');
+      body('Run your hand across the globe to spin it, or pinch and drag in the air. Touch a marker with a fingertip to open its story. Point and pinch to choose things on this menu.');
       this.btn(PAD, 470, 520, 110, 'Begin', () => this.a.begin(), { on: true });
     } else if (this.state === 'explore') {
       // tabs: one clear grid at a time
@@ -154,19 +205,14 @@ export class SpatialPanel {
         this.btn(PAD, end + 16, 560, 90, `Live satellites: ${app?.satsOn ? 'on' : 'off'}`, () => this.a.sats(), { on: !!app?.satsOn, color: '#6dffc0', small: true });
       } else {
         const d = this.globe.radius * 2; const bw = (W - PAD * 2 - 2 * 14) / 3;
-        this.label(`Globe size · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across`, PAD, top + 22);
-        this.btn(PAD, top + 40, bw, 100, 'Smaller', () => this.a.scale(1 / 1.5));
-        this.btn(PAD + bw + 14, top + 40, bw, 100, 'Bigger', () => this.a.scale(1.5));
-        this.btn(PAD + 2 * (bw + 14), top + 40, bw, 100, 'Home size', () => this.a.home(), { small: true });
-        this.label('Position', PAD, top + 200);
-        this.btn(PAD, top + 218, bw, 100, 'Bring to me', () => this.a.repin(), { small: true });
-        this.btn(PAD + bw + 14, top + 218, bw, 100, 'Place again', () => this.a.reset(), { small: true });
+        this.label(`Globe · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across · locked`, PAD, top + 22);
+        this.btn(PAD, top + 40, bw * 2 + 14, 100, 'Re-place / resize globe', () => this.a.reset());
         this.label('Session', PAD, top + 378);
         this.btn(PAD, top + 396, bw, 100, `Sound: ${this.a.muted() ? 'off' : 'on'}`, () => this.a.sound(this.a.muted()), { small: true });
         this.btn(PAD + bw + 14, top + 396, bw, 100, 'Exit', () => this.a.exit(), { small: true });
       }
       g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = '24px system-ui'; g.fillStyle = '#8eb2c4';
-      g.fillText('Pinch and drag to turn the globe · both hands to resize · point and pinch to select', PAD, H - 40, W - PAD * 2);
+      g.fillText('Run a hand over the globe to spin it · touch a marker to open it · point and pinch to select', PAD, H - 40, W - PAD * 2);
     } else {
       let y = 156;
       const tiles = v.loading ? [{ label: 'Live reading', value: '···', unit: '', note: 'contacting sensors' }] : (v.tiles || []).slice(0, 4);

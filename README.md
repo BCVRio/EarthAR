@@ -241,4 +241,8 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
   trigger it and drag to move the globe anywhere.
 - The globe starts 1.2 m across, within arm's reach and just below eye level. Once it is placed the menu stays put to
   your right (it no longer follows your head) and is kept clear of the globe.
+- Setup and lock: in a headset the globe appears straight away with a setup page on the menu (size buttons, two-hand
+  pinch to resize, "Bring in front of me", "Lock globe here"). Once locked it cannot be resized; the floating
+  "Re-place globe" button on your left (or the Globe tab) unlocks it again.
+- Menu buttons can be pressed by pushing an index fingertip through them, as well as by pointing and pinching.
 - In a story the map sits below eye level and only turns; it cannot be tipped over or flipped in a headset.
