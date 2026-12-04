@@ -5,6 +5,7 @@
 //   'viewer' – plain 3D with a floor grid and a human-scale reference
 // Nothing in here depends on a vendor SDK.
 import * as THREE from 'three';
+import { Hands } from './hands.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { preloadSlam, startSlam } from './slam.js';
 import { PROFILE } from '../profile.js';
@@ -167,6 +168,7 @@ export class Stage {
       c.addEventListener('disconnected', () => { line.visible = false; });
       c.addEventListener('select', () => {
         if (this.hasDomOverlay && c.userData.source?.targetRayMode === 'screen') return; // phone taps arrive as pointer events
+        if (c.userData.source?.hand && this.hands?.dragged(i)) return; // that pinch was a drag, not a tap
         const m = new THREE.Matrix4().extractRotation(c.matrixWorld);
         this.raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
         this.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m);
@@ -177,6 +179,19 @@ export class Stage {
       this.scene.add(c);
       this.controllers.push(c);
     }
+    // bare hands (no controllers): outlined hands, pinch-drag to turn, two-hand pinch to resize
+    this.hands = new Hands(this.renderer, this.scene, {
+      rotate: (dx, dy) => this.handlers.grabrotate?.(dx, dy),
+      scale: (f) => this.handlers.grabscale?.(f),
+      blocked: (i) => !!this.uiHit?.(this.rayOf(i)),
+    });
+  }
+  /** The pointing ray of controller / hand i, as a raycaster. */
+  rayOf(i) {
+    const c = this.controllers[i];
+    this.raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    this.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(new THREE.Matrix4().extractRotation(c.matrixWorld));
+    return this.raycaster;
   }
 
   _updateGrab() {
@@ -338,6 +353,7 @@ export class Stage {
       if (pose) this.reticle.matrix.fromArray(pose.transform.matrix);
       this.reticle.visible = !!pose && this.showReticle;
       this._updateGrab();
+      this.hands?.update(this.viewCamera);
     } else if (this.mode === 'slam' && this.slam) {
       // Placement point: a real surface if the engine has one under the screen centre,
       // otherwise where the view ray meets the floor plane (y = 0 at session start).

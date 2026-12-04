@@ -226,3 +226,13 @@ recovered; behaviour was rebuilt from the scene structure and animator states.
 What changed from the original: the low-poly cartoon Earth is replaced by real NASA
 imagery, the baked-image UI is rebuilt in HTML, and the red map pins are replaced by
 beacons. Five of the six dioramas are regenerated at higher fidelity (see above).
+
+## Headsets and glasses: hands and the in-world menu
+
+Where there is no touch screen (Quest, Specs) the app shows its own menu panel beside you and tracks your hands
+(`src/ar/hands.js`, `src/ui/spatialPanel.js`). Hands are drawn as see-through outlines.
+
+- Point at the menu and pinch thumb and finger (or pull the trigger) to select. A dot shows where you are pointing.
+- Pinch and drag in the air to turn the globe; in a story the same gesture looks around the scene.
+- Pinch with both hands and pull apart or together to resize the globe (zoom, in a story); swing them round to turn it.
+- Controllers work too: grip to turn, grip with both to resize.

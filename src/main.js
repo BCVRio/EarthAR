@@ -68,7 +68,11 @@ async function boot() {
   surface = new Place({ imageSize: PROFILE.lite ? 512 : 1024 });
   stage.scene.add(surface.root);
   surface.onError = () => hud.setDetail('Aerial imagery unavailable — retrying');
-  spatial = new SpatialPanel(stage, globe, { story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f) });
+  spatial = new SpatialPanel(stage, globe, {
+    story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f),
+    home: () => setDiameter(HOME_DIAMETER), repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
+    muted: () => audio.muted, sound: (on) => audio.setMuted(!on), exit: () => stage.end(),
+  });
   stage.onFrame((dt) => {
     for (let i = tweens.length - 1; i >= 0; i--) {
       const tw = tweens[i]; tw.t = Math.min(tw.dur, tw.t + dt); tw.fn(tw.t / tw.dur);
@@ -115,8 +119,10 @@ async function boot() {
     },
   });
   stage.on('xrselect', (ray) => { if (!spatial.handleSelect(ray)) handlePick(ray); });
-  stage.on('grabrotate', (dx, dy) => globe.rotateBy(dx, dy, stage.viewCamera));
-  stage.on('grabscale', (f) => setDiameter(globe.radius * 2 * f));
+  // grip (controllers) or pinch (hands): turn and resize the globe; down at a place, look around it and zoom
+  stage.on('grabrotate', (dx, dy) => { if (app.flying) return; if (app.surface) orbitSurface(dx, dy * 0.8); else globe.rotateBy(dx, dy, stage.viewCamera); });
+  stage.on('grabscale', (f) => { if (app.flying) return; if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
+  stage.uiHit = (ray) => spatial.hits(ray);
   stage.on('sessionend', () => { audio.stopAll(); location.reload(); });
 
   refreshEvents();
@@ -697,6 +703,6 @@ function showProbe(metrics) {
 }
 
 // debugging / automation hooks
-window.earthar = { app, stage, audio, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
+window.earthar = { app, stage, audio, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
 
 boot().catch((e) => { console.error(e); hud.setBoot(1, 'Could not load the planet — please reload'); });
