@@ -1,8 +1,35 @@
-// Hand tracking for headsets and glasses: a see-through, outlined rendering of each hand,
+// Hand tracking for headsets and glasses: smooth see-through blue hands (an outline until the mesh loads),
 // plus pinch gestures. One pinch dragged through the air turns the globe; a pinch with each
 // hand, pulled apart or together, resizes it, and swinging them round turns it.
 // A quick pinch without moving is left alone: that is the system's "select".
 import * as THREE from 'three';
+import { XRHandMeshModel } from 'three/addons/webxr/XRHandMeshModel.js';
+
+// The smooth hand: the standard WebXR hand mesh, skinned to the tracked joints and drawn the way the
+// headset's own system hands are (a soft translucent fill with a lighter edge), in blue.
+const SKIN_VERT = /* glsl */ `
+  #include <common>
+  #include <skinning_pars_vertex>
+  varying vec3 vN, vV;
+  void main() {
+    #include <beginnormal_vertex>
+    #include <skinbase_vertex>
+    #include <skinnormal_vertex>
+    #include <defaultnormal_vertex>
+    #include <begin_vertex>
+    #include <skinning_vertex>
+    #include <project_vertex>
+    vN = normalize(transformedNormal); vV = normalize(-mvPosition.xyz);
+  }`;
+const SKIN_FRAG = /* glsl */ `
+  uniform vec3 uFill, uRim; uniform float uGlow;
+  varying vec3 vN, vV;
+  void main() {
+    float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
+    vec3 col = mix(uFill, uRim, rim) * (1.0 + uGlow * 0.9);
+    gl_FragColor = vec4(col, 0.3 + rim * 0.62 + uGlow * 0.12);
+    #include <colorspace_fragment>
+  }`;
 
 const FINGERS = ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
 const CHAIN = (f) => (f === 'thumb'
@@ -50,7 +77,22 @@ export class Hands {
       bones.frustumCulled = false; bones.visible = false; bones.renderOrder = 20; scene.add(bones);
       const caps = new THREE.InstancedMesh(cap, mat, FINGERS.length); // a rounded end on each fingertip, nothing on the knuckles
       caps.frustumCulled = false; caps.visible = false; caps.renderOrder = 20; scene.add(caps);
-      this.hands.push({ hand, mat, bones, caps, touchDir: null, tip: new THREE.Vector3(), pinching: false, dragging: false, start: new THREE.Vector3(), last: new THREE.Vector3(), at: new THREE.Vector3(), tracked: false });
+      // the smooth mesh arrives once the hand connects (its handedness is only known then); the outline is the stand-in until it loads
+      const skin = new THREE.ShaderMaterial({ uniforms: { uFill: { value: new THREE.Color('#1560ff') }, uRim: { value: new THREE.Color('#9fd8ff') }, uGlow: { value: 0 } }, vertexShader: SKIN_VERT, fragmentShader: SKIN_FRAG, transparent: true, depthWrite: false });
+      hand.addEventListener('connected', (e) => {
+        const h = this.hands[i]; if (!e.data?.hand || h.model) return;
+        const holder = new THREE.Group(); hand.add(holder);
+        h.model = new XRHandMeshModel(holder, hand, 'assets/hands/', e.data.handedness === 'left' ? 'left' : 'right', null, (object) => {
+          const mesh = object.getObjectByProperty('type', 'SkinnedMesh'); if (!mesh) return;
+          mesh.castShadow = mesh.receiveShadow = false; mesh.renderOrder = 20;
+          // drawn twice: depth only, then colour, so fingers behind other fingers do not show through the hand
+          const n = mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count;
+          mesh.geometry.clearGroups(); mesh.geometry.addGroup(0, n, 0); mesh.geometry.addGroup(0, n, 1);
+          mesh.material = [new THREE.MeshBasicMaterial({ colorWrite: false }), skin];
+          h.mesh = mesh; h.holder = holder;
+        });
+      });
+      this.hands.push({ hand, mat, skin, bones, caps, touchDir: null, tip: new THREE.Vector3(), pinching: false, dragging: false, start: new THREE.Vector3(), last: new THREE.Vector3(), at: new THREE.Vector3(), tracked: false });
     }
     this._twoDist = null; this._twoYaw = null; this._twoMid = null; this._holdMid = null;
     this.fling = { axis: new THREE.Vector3(0, 1, 0), rate: 0 }; // spin left over after a hand sweeps off the globe
@@ -64,7 +106,9 @@ export class Hands {
     for (const [i, h] of this.hands.entries()) {
       const J = h.hand.joints; const wrist = J?.wrist;
       h.tracked = h.hand.visible !== false && !!wrist && wrist.visible !== false && Object.keys(J).length > 20;
-      h.bones.visible = h.caps.visible = h.tracked;
+      h.bones.visible = h.caps.visible = h.tracked && !h.mesh; // the outline only until the smooth hand has loaded
+      if (h.holder) h.holder.visible = h.tracked;
+      if (h.tracked && h.mesh) h.model.updateMesh();
       if (!h.tracked) { h.pinching = h.dragging = h.wasDrag = false; h.touchDir = null; h.touchFrames = h.pokeFrames = 0; continue; }
       BONES.forEach(([ja, jb], k) => {
         const A = J[ja], B = J[jb]; if (!A || !B) return;
@@ -94,6 +138,7 @@ export class Hands {
         h.blocked = !!this.on.blocked?.(i);
       } else if (h.pinching && d > PINCH_OFF) { h.pinching = false; h.dragging = false; h.dragEnd = performance.now(); }
       h.mat.uniforms.uGlow.value += ((h.pinching ? 0.9 : 0) - h.mat.uniforms.uGlow.value) * 0.3;
+      h.skin.uniforms.uGlow.value = h.mat.uniforms.uGlow.value;
       if (h.pinching && !h.blocked && !h.dragging && h.at.distanceTo(h.start) > DRAG_START) { h.dragging = true; h.wasDrag = true; h.last.copy(h.at); }
     }
 

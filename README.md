@@ -230,7 +230,7 @@ beacons. Five of the six dioramas are regenerated at higher fidelity (see above)
 ## Headsets and glasses: hands and the in-world menu
 
 Where there is no touch screen (Quest, Specs) the app shows its own menu panel beside you and tracks your hands
-(`src/ar/hands.js`, `src/ui/spatialPanel.js`). Hands are drawn as see-through outlines.
+(`src/ar/hands.js`, `src/ui/spatialPanel.js`). Hands are drawn as smooth see-through blue hands, like the headset's own (the standard WebXR hand mesh in `public/assets/hands`); a simple outline stands in until the mesh loads.
 
 - Point at the menu and pinch thumb and finger (or pull the trigger) to select. A dot shows where you are pointing.
 - Pinch and drag in the air to turn the globe; in a story the same gesture looks around the scene.
