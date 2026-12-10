@@ -57,6 +57,47 @@ async function loadGroup(g) {
   } finally { clearTimeout(timer); }
 }
 
+/**
+ * The Starlink constellation: thousands of satellites, so it is only fetched when asked for,
+ * in the compact two-line format, and thinned to at most `max` evenly spread satellites.
+ * Resolves to { recs, total } (total = how many are in orbit); rejects if the feed is unreachable.
+ */
+let starlink = null;
+export async function loadStarlink(max = 4000) {
+  if (starlink) return starlink;
+  const key = 'earthxr:starlink'; let text = null;
+  try { const hit = JSON.parse(localStorage.getItem(key)); if (hit && Date.now() - hit.t < TTL) text = hit.v; } catch { /* no cache */ }
+  if (!text) {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 25000);
+    try {
+      const res = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle', { signal: ctl.signal });
+      if (!res.ok) throw new Error(String(res.status));
+      text = await res.text();
+      try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: text })); } catch { /* too big for this browser's storage: fetched again next visit */ }
+    } finally { clearTimeout(timer); }
+  }
+  const lines = text.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean); const all = [];
+  for (let i = 0; i + 2 < lines.length + 1; i += 3) {
+    if (!lines[i + 1]?.startsWith('1 ') || !lines[i + 2]?.startsWith('2 ')) continue;
+    try { const rec = sat.twoline2satrec(lines[i + 1], lines[i + 2]); if (!rec.error) all.push(rec); } catch { /* skip a bad entry */ }
+  }
+  if (!all.length) throw new Error('empty');
+  const step = Math.max(1, all.length / max); const recs = [];
+  for (let i = 0; i < all.length && recs.length < max; i += step) recs.push(all[Math.floor(i)]);
+  starlink = { recs, total: all.length };
+  return starlink;
+}
+/** Fill out[3i..] with lat, lon, altitude (km) for recs[from..to) at a time. */
+export function locateMany(recs, date, out, from = 0, to = recs.length) {
+  const gmst = sat.gstime(date);
+  for (let i = from; i < to; i++) {
+    const pv = sat.propagate(recs[i], date);
+    if (!pv?.position || Number.isNaN(pv.position.x)) { out[i * 3 + 2] = -1; continue; }
+    const g = sat.eciToGeodetic(pv.position, gmst);
+    out[i * 3] = (g.latitude * 180) / Math.PI; out[i * 3 + 1] = (g.longitude * 180) / Math.PI; out[i * 3 + 2] = g.height;
+  }
+}
+
 /** Load the fleet once. Resolves to an array of satellites (possibly empty if the feed is down). */
 export async function loadFleet() {
   if (fleet) return fleet;

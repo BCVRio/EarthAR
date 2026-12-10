@@ -227,6 +227,16 @@ What changed from the original: the low-poly cartoon Earth is replaced by real N
 imagery, the baked-image UI is rebuilt in HTML, and the red map pins are replaced by
 beacons. Five of the six dioramas are regenerated at higher fidelity (see above).
 
+## More space: Starlink and the planets
+
+- **Starlink** (chip under the globe, or the Live data tab in a headset): fetched from CelesTrak the first time it is
+  switched on, in the compact two-line format, and thinned to at most 4,000 evenly spread satellites (1,500 on the
+  lite profile). Orbits are recomputed every 20 seconds in small slices and the points glide between fixes
+  (`loadStarlink` / `locateMany` in `src/data/satellites.js`, `setSwarm` in `src/scene/globe.js`). There is no stored
+  fallback: if the feed is unreachable the chip says so.
+- **Planets** (`src/scene/space.js`): the Moon and the seven other planets circle the globe slowly, far enough out to
+  pass around you. They are scenery, not to scale, with drawn textures; tap one for a short note. Hidden in stories.
+
 ## Headsets and glasses: hands and the in-world menu
 
 Where there is no touch screen (Quest, Specs) the app shows its own menu panel beside you and tracks your hands

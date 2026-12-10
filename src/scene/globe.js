@@ -112,7 +112,11 @@ function beamTexture() {
   g.fillStyle = grd; g.fillRect(0, 0, 4, 128);
   return new THREE.CanvasTexture(c);
 }
-function labelSprite(text, color) {
+/** Points shrink with distance; this stops them vanishing altogether when the globe is small or far away. */
+function minPointSize(mat, px) {
+  mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <fog_vertex>', `gl_PointSize = max(gl_PointSize, ${px.toFixed(1)});\n#include <fog_vertex>`); };
+}
+export function labelSprite(text, color) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 96;
   const g = c.getContext('2d');
   g.font = '600 40px "Chakra Petch", system-ui, sans-serif';
@@ -359,6 +363,7 @@ export class Globe {
     geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute([], 3));
     this.satMat = new THREE.PointsMaterial({ size: 0.022, map: glowTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+    minPointSize(this.satMat, 6);
     this.satPoints = new THREE.Points(geo, this.satMat);
     this.satPoints.frustumCulled = false; this.satPoints.visible = false;
     this.satPoints.userData.pick = { type: 'sat' };
@@ -385,6 +390,43 @@ export class Globe {
     });
     const g = this.satPoints.geometry;
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  /**
+   * A large constellation drawn as one cloud of small points. Each update gives where every satellite will be
+   * at a moment a little in the future (lat, lon, km); the points glide there, so thousands move smoothly
+   * while their orbits are only recomputed every few tens of seconds.
+   */
+  setSwarm(fixes, seconds) {
+    const n = fixes.length / 3;
+    if (!this.swarm) {
+      this.swarmMat = new THREE.PointsMaterial({ size: 0.016, map: glowTexture(), color: '#dfe9ff', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+      minPointSize(this.swarmMat, 3);
+      this.swarm = new THREE.Points(new THREE.BufferGeometry(), this.swarmMat); this.swarm.frustumCulled = false; this.swarm.visible = false; this.spin.add(this.swarm);
+    }
+    const to = new Float32Array(n * 3); const v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      if (fixes[i * 3 + 2] < 0) { to[i * 3 + 1] = 1e6; continue; }
+      dirFromLatLon(fixes[i * 3], fixes[i * 3 + 1], v).multiplyScalar(1 + fixes[i * 3 + 2] / 6371);
+      to[i * 3] = v.x; to[i * 3 + 1] = v.y; to[i * 3 + 2] = v.z;
+    }
+    const first = !this._swarmTo || this._swarmTo.length !== to.length;
+    const cur = first ? to.slice() : this.swarm.geometry.attributes.position.array.slice();
+    this._swarmFrom = cur; this._swarmTo = to; this._swarmT = first ? 1 : 0; this._swarmDur = Math.max(0.5, seconds);
+    if (first) this.swarm.geometry.setAttribute('position', new THREE.BufferAttribute(to.slice(), 3));
+  }
+  showSwarm(on) { if (this.swarm) this.swarm.visible = on; this._swarmOn = on; }
+  _moveSwarm(dt) {
+    if (!this.swarm?.visible || !this._swarmTo) return;
+    this._swarmT = Math.min(1.3, this._swarmT + dt / this._swarmDur); // runs on a little past the target if the next fix is late
+    const a = this._swarmFrom, b = this._swarmTo, p = this.swarm.geometry.attributes.position, o = p.array, k = this._swarmT;
+    for (let i = 0; i < o.length; i += 3) {
+      if (b[i + 1] > 1e5 || a[i + 1] > 1e5) { o[i] = b[i]; o[i + 1] = b[i + 1]; o[i + 2] = b[i + 2]; continue; }
+      const x = a[i] + (b[i] - a[i]) * k, y = a[i + 1] + (b[i + 1] - a[i + 1]) * k, z = a[i + 2] + (b[i + 2] - a[i + 2]) * k;
+      // keep it on its orbit's height rather than cutting the corner
+      const s = (Math.hypot(a[i], a[i + 1], a[i + 2]) * (1 - Math.min(k, 1)) + Math.hypot(b[i], b[i + 1], b[i + 2]) * Math.min(k, 1)) / Math.hypot(x, y, z);
+      o[i] = x * s; o[i + 1] = y * s; o[i + 2] = z * s;
+    }
+    p.needsUpdate = true;
   }
   showSats(on) { this.satPoints.visible = this.satLabels.visible = on; if (!on) this.satTrack.visible = false; }
   /** Draw where a satellite will fly during its next orbit (or clear it with null). */
@@ -630,6 +672,7 @@ export class Globe {
       const t = (this.time * 0.8) % 1; const p = this.probePin.userData.pulse;
       p.scale.setScalar(0.035 + t * 0.11); p.material.opacity = 0.8 * (1 - t);
     }
+    this._moveSwarm(dt);
     // spacecraft keep their true size on the globe, so you can walk right up to them
     this.satMat.size = 0.022;
     for (const l of this.satLabels.children) l.scale.setScalar(1).multiply(_labelBase).multiplyScalar(Math.max(ms, 0.45));

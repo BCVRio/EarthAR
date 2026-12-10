@@ -29,6 +29,8 @@ export class Hud {
     $('#zoom-out').onclick = () => this.a.zoom(-1);
     $('#btn-globe').onclick = () => this.a.globe();
     $('#btn-sats').onclick = () => this.a.sats();
+    $('#btn-starlink').onclick = () => this.a.starlink();
+    $('#btn-planets').onclick = () => this.a.planets();
     $('#btn-exit').onclick = () => this.a.exit();
     $('#btn-sound').onclick = (e) => {
       const b = e.currentTarget; const on = b.getAttribute('aria-pressed') !== 'true';
@@ -85,6 +87,8 @@ export class Hud {
   }
   setDetail(t) { const el = $('#detail'); el.textContent = t; el.hidden = !t; }
   setProfileNote(html) { const el = $('#profile-note'); el.innerHTML = html; el.hidden = !html; }
+  setStarlink(on, note = '') { const b = $('#btn-starlink'); b.setAttribute('aria-pressed', String(on)); b.querySelector('small').textContent = note; }
+  setPlanets(on) { $('#btn-planets').setAttribute('aria-pressed', String(on)); }
   setSats(on) { $('#btn-sats').setAttribute('aria-pressed', String(on)); }
   setSatCount(n) { const b = $('#btn-sats'); b.hidden = n === 0; b.querySelector('small').textContent = n ? String(n) : ''; }
   setPlaceReady(ok) { $('#btn-place').disabled = !ok; }

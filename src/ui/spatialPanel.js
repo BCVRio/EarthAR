@@ -203,7 +203,10 @@ export class SpatialPanel {
         this.grid(STORIES, 4, top, 100, 14, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, small: true }));
       } else if (this.tab === 'data') {
         const end = this.grid(LAYERS, 3, top, 100, 14, (l, x, y, w, h) => this.btn(x, y, w, h, l.name, () => this.a.layer(l.id), { on: app?.layer === l.id, small: true }));
-        this.btn(PAD, end + 16, 560, 90, `Live satellites: ${app?.satsOn ? 'on' : 'off'}`, () => this.a.sats(), { on: !!app?.satsOn, color: '#6dffc0', small: true });
+        const sw = (W - PAD * 2 - 2 * 14) / 3;
+        this.btn(PAD, end + 16, sw, 90, `Satellites: ${app?.satsOn ? 'on' : 'off'}`, () => this.a.sats(), { on: !!app?.satsOn, color: '#6dffc0', small: true });
+        this.btn(PAD + sw + 14, end + 16, sw, 90, `Starlink: ${app?.starlinkNote || (app?.starlinkOn ? 'on' : 'off')}`, () => this.a.starlink(), { on: !!app?.starlinkOn, color: '#dfe9ff', small: true });
+        this.btn(PAD + 2 * (sw + 14), end + 16, sw, 90, `Planets: ${app?.planetsOn ? 'on' : 'off'}`, () => this.a.planets(), { on: !!app?.planetsOn, color: '#ffd27a', small: true });
       } else {
         const d = this.globe.radius * 2; const bw = (W - PAD * 2 - 2 * 14) / 3;
         this.label(`Globe · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across · locked`, PAD, top + 22);

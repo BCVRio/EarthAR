@@ -4,6 +4,9 @@ import { loadEarthModel } from './scene/earthModel.js';
 import { Globe, dirFromLatLon } from './scene/globe.js';
 import { Stage, detectModes } from './ar/stage.js';
 import { Showcase } from './scene/showcase.js';
+import { Planets } from './scene/space.js';
+import { labelSprite } from './scene/globe.js';
+import { PROFILE as QUALITY } from './profile.js';
 import { Hud, clampDiameter } from './ui/hud.js';
 import { SpatialPanel } from './ui/spatialPanel.js';
 import { bindPointer } from './input.js';
@@ -20,6 +23,7 @@ const audio = new AudioManager();
 const app = { state: 'boot', layer: 'sun', story: null, page: 0, events: [], view: null, metricsToken: 0, layerToken: 0 };
 let globe, modes, spatial, surface;
 const showcase = new Showcase();
+let planets = null;
 const HEADSET_DIAMETER = 1.2; // in a headset the globe is a thing you stand at and handle, not a wall
 const homeDiameter = () => (stage?.headset ? HEADSET_DIAMETER : HOME_DIAMETER);
 const HOME_DIAMETER = 2.4; // metres: the comfortable size the globe starts at and returns to after a story
@@ -44,6 +48,8 @@ const hud = new Hud({
   zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
   globe: () => { if (app.state === 'story') closePanel(); else leaveSurface(); },
   sats: () => setSats(!app.satsOn),
+  starlink: () => setStarlink(!app.starlinkOn),
+  planets: () => setPlanets(!app.planetsOn),
   minimised: () => setState(app.state),
   story: (id) => openStory(id),
   panel: (act) => panelAction(act),
@@ -73,9 +79,10 @@ async function boot() {
   stage.scene.add(surface.root);
   surface.onError = () => hud.setDetail('Aerial imagery unavailable — retrying');
   stage.scene.add(showcase.group);
+  planets = new Planets(labelSprite, { lite: QUALITY.lite }); stage.scene.add(planets.group);
   spatial = new SpatialPanel(stage, globe, {
     story: openStory, layer: setLayer, panel: panelAction, begin, place, scale: (f) => setDiameter(globe.radius * 2 * f),
-    home: () => setDiameter(homeDiameter()), front, repin, reset, sats: () => setSats(!app.satsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
+    home: () => setDiameter(homeDiameter()), front, repin, reset, sats: () => setSats(!app.satsOn), starlink: () => setStarlink(!app.starlinkOn), planets: () => setPlanets(!app.planetsOn), zoom: (dir) => zoomBy(dir > 0 ? 1.9 : 1 / 1.9),
     muted: () => audio.muted, sound: (on) => audio.setMuted(!on), exit: () => stage.end(),
   });
   stage.onFrame((dt) => {
@@ -84,7 +91,7 @@ async function boot() {
       if (tw.t >= tw.dur) { tweens.splice(i, 1); tw.done(); }
     }
     globe.update(dt, stage.viewCamera); spatial.update(dt); if (showcase.target && !(app.state === 'probe' && (app.probe?.sat || app.probe?.iss))) { showcase.hide(); globe.setSatTrack(null); } // the close-up only lives while its own panel is open
-    showcase.update(dt, showcasePose()); updateDetail(dt); updateSurface(dt);
+    showcase.update(dt, showcasePose()); updateSpace(dt); updateDetail(dt); updateSurface(dt);
   });
   setDiameter(HOME_DIAMETER, true);
 
@@ -246,6 +253,8 @@ function begin() {
   let satsPref = '1'; try { satsPref = localStorage.getItem('earthxr:sats') ?? '1'; } catch { /* blocked */ }
   setLayer(app.layer);
   setState('explore');
+  let planetsPref = '1'; try { planetsPref = localStorage.getItem('earthxr:planets') ?? '1'; } catch { /* blocked */ }
+  setPlanets(planetsPref === '1');
   setSats(satsPref === '1'); // after the state change: satellites are held back until exploring starts
   // when the phone tracker loses the room and finds it again, the globe has usually moved: offer the fix
   clearInterval(app.driftWatch); let lost = false;
@@ -575,6 +584,7 @@ function updateVitals() { if (globe) { hud.setVitals(live.countEvents(app.events
 // ------------------------------------------------------------------ stories + probe
 function handlePick(ray) {
   if (!globe?.anchor.visible || app.flying) return;
+  if (!app.surface && app.state !== 'story') { const body = planets?.pick(ray); if (body && !globe.pick(ray, { beacons: true, earth: true })) { openPlanet(body); return; } }
   if (app.surface) {
     // tap the ground to read live conditions at that exact spot
     if (app.state === 'story') return;
@@ -705,6 +715,48 @@ function openProbe(hit) {
   showProbe();
   loadMetrics(() => live.probe(hit.lat, hit.lon));
 }
+/** Starlink: fetched the first time it is switched on, then its thousands of points are re-aimed every 20 seconds. */
+function setStarlink(on) {
+  app.starlinkOn = on; app.starlinkNote = '';
+  const show = () => { globe.showSwarm(app.starlinkOn); hud.setStarlink(app.starlinkOn, app.starlinkOn && app.starlink ? app.starlink.total.toLocaleString('en-US') : app.starlinkNote); spatial?.markDirty(); };
+  show();
+  if (!on || app.starlink || app.starlinkLoading) return;
+  app.starlinkLoading = true; app.starlinkNote = 'loading…'; show();
+  sats.loadStarlink(QUALITY.lite ? 1500 : 4000).then((sl) => {
+    app.starlink = sl; app.starlinkNote = ''; const n = sl.recs.length; const fixes = new Float32Array(n * 3);
+    const AHEAD = 20; let at = 0, target = null, first = true;
+    // a slice of the fleet each tick, so the orbit maths never holds up a frame
+    setInterval(() => {
+      if (document.hidden || !app.starlinkOn || !globe.anchor.visible || app.surface) return;
+      if (at === 0) target = new Date(Date.now() + (first ? 0 : AHEAD * 1000));
+      const to = Math.min(n, at + (first ? n : 250)); sats.locateMany(sl.recs, target, fixes, at, to); at = to;
+      if (at >= n) { globe.setSwarm(fixes, Math.max(1, (target.getTime() - Date.now()) / 1000)); globe.showSwarm(app.starlinkOn); at = 0; first = false; }
+    }, 60);
+    show();
+  }).catch(() => { app.starlinkOn = false; app.starlinkNote = 'unavailable'; hud.toast('Starlink positions could not be loaded just now. Try again in a minute.'); show(); })
+    .finally(() => { app.starlinkLoading = false; });
+}
+function setPlanets(on) {
+  app.planetsOn = on; hud.setPlanets(on); spatial?.markDirty();
+  try { localStorage.setItem('earthxr:planets', on ? '1' : '0'); } catch { /* blocked */ }
+}
+/** The planets circle the globe, far enough out that their paths pass around you rather than through you. */
+function updateSpace(dt) {
+  if (!planets) return;
+  const exploring = app.state === 'explore' || app.state === 'probe' || app.state === 'placed';
+  planets.show(!!app.planetsOn && exploring && globe.anchor.visible && !app.surface && !app.flying);
+  const k = stage.tracked ? 1 : Math.max(1, globe.radius / 0.8);
+  const centre = globe.anchor.position.clone(); if (stage.tracked) centre.y += 0.45;
+  planets.update(dt, centre, Math.max(2.6, globe.radius * 2.3), k);
+}
+function openPlanet(b) {
+  if (app.state === 'story') return;
+  audio.play(UI_SFX.next, 0.4);
+  app.probe = { planet: b }; globe.setProbe(null); globe.setSatTrack(null);
+  hud.setMinimised(false); setState('probe'); app.metricsToken++;
+  app.view = { kicker: b.id === 'moon' ? 'Our neighbour' : 'Solar system', color: '#cfe9ff', title: b.name, text: b.text, meta: 'Shown for scenery: sizes, distances and speeds are not to scale.' };
+  hud.renderPanel(app.view); spatial?.markDirty();
+}
 function setSats(on) {
   app.satsOn = on;
   globe.showSats(on && app.state !== 'placed');
@@ -760,7 +812,7 @@ function showIss() {
   hud.renderPanel(app.view); spatial?.markDirty();
 }
 function showProbe(metrics) {
-  if (app.probe?.iss || app.probe?.sat) return;
+  if (app.probe?.iss || app.probe?.sat || app.probe?.planet) return;
   if (metrics !== undefined) app.metrics = metrics;
   const { lat, lon } = app.probe; const m = app.metrics;
   const near = app.events.filter((e) => Math.abs(e.lat - lat) < 6 && Math.abs(e.lon - lon) < 6).slice(0, 2);
@@ -775,6 +827,6 @@ function showProbe(metrics) {
 }
 
 // debugging / automation hooks
-window.earthar = { app, stage, audio, openIss, showcase, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
+window.earthar = { app, stage, audio, get planets() { return planets; }, setStarlink, openIss, showcase, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
 
 boot().catch((e) => { console.error(e); hud.setBoot(1, 'Could not load the planet — please reload'); });
