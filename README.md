@@ -270,3 +270,17 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
   or point and pinch, to open its close-up: a turning model beside the globe (`src/scene/showcase.js`) plus its panel.
   The three satellite models (`public/assets/actors/sat-*.glb`) are representative of a type, not exact replicas.
 - In a story the map sits below eye level and only turns; it cannot be tipped over or flipped in a headset.
+
+## Story animation, sounds and newer stories
+
+- **Animation without rigs.** The animals are single unrigged meshes, so their movement is done in the vertex shader (`ANIM` in `src/scene/fx.js`): wings beat, fish tails sweep, wolves' legs stride. Scripted moments (trees falling in the jungle, whales surfacing, a satellite pass revealing a methane plume) run on each story's loop clock.
+- **Sounds.** Every story has an ambience loop in `public/assets/audio/fx/<id>.mp3`, and some moments trigger a one-shot through `fxEvents.play` (chainsaw, tree fall, thunder, calving, howl, whale blow, otter cracking a shell).
+- **Stories added later:** `mangroves` (Sundarbans), `whales` (Grytviken, South Georgia), `kelp` (Monterey Bay) and `methane` (Permian Basin). Positions of the effects on these four dioramas are the constants `MANGROVE`, `WHALES`, `KELP` and `METHANE` in `src/scene/fx.js`.
+- **Planets.** Venus, Mars, Jupiter, Saturn and Neptune use NASA maps in `public/assets/planets/`; the rest are drawn in code.
+
+## How accurate the satellites are
+
+- Positions are computed in the browser with SGP4 (`satellite.js`) from CelesTrak orbital elements. Checked against an independent service for the ISS using the same elements, latitude, longitude, altitude and speed agreed to the last printed digit, so the time and frame handling are right.
+- Accuracy therefore depends on how fresh the elements are. Live elements are typically good to a few kilometres. If CelesTrak cannot be reached the app falls back to the stored snapshot in `public/assets/data/`, which ages; the satellite panel says so when that happens.
+- The Starlink swarm is recomputed about every 20 seconds and glided between fixes; the error from that is well under a kilometre.
+- Height is deliberately not to scale above about 2,000 km (`Globe.drawR`), so that geostationary satellites stay within reach.

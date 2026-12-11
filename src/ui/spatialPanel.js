@@ -201,7 +201,7 @@ export class SpatialPanel {
       TABS.forEach(([id, name], i) => this.btn(PAD + i * (tw + 14), 156, tw, 72, name, () => { this.tab = id; }, { on: this.tab === id, small: true, sfx: 'tab' }));
       const top = 262;
       if (this.tab === 'stories') {
-        this.grid(STORIES, 4, top, 100, 14, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, small: true, sfx: null }));
+        this.grid(STORIES, 4, top, 92, 12, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, small: true, sfx: null }));
       } else if (this.tab === 'data') {
         const end = this.grid(LAYERS, 3, top, 100, 14, (l, x, y, w, h) => this.btn(x, y, w, h, l.name, () => this.a.layer(l.id), { on: app?.layer === l.id, small: true, sfx: 'tab' }));
         const sw = (W - PAD * 2 - 2 * 14) / 3;

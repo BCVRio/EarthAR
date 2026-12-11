@@ -54,7 +54,7 @@ export async function weather(lat, lon) {
 
 export async function air(lat, lon) {
   const j = await getJSON(`https://air-quality-api.open-meteo.com/v1/air-quality?${q({
-    latitude: lat, longitude: lon, current: 'us_aqi,pm2_5,pm10,dust,uv_index,ozone,nitrogen_dioxide,aerosol_optical_depth', timezone: 'UTC',
+    latitude: lat, longitude: lon, current: 'us_aqi,pm2_5,pm10,dust,uv_index,ozone,nitrogen_dioxide,aerosol_optical_depth,methane', timezone: 'UTC',
   })}`);
   return { time: j.current.time, ...j.current };
 }
@@ -129,6 +129,37 @@ export async function probe(lat, lon) {
   if (m.status === 'fulfilled' && m.value.sea_surface_temperature != null) {
     const v = m.value;
     tiles.push(tile('Sea surface', r(v.sea_surface_temperature), '°C', `waves ${r(v.wave_height)} m`));
+  } else if (story.id === 'mangroves') {
+    const [m, w] = await Promise.all([grab(marine, 21.6, 89.6), grab(weather, lat, lon)]);
+    if (m) tiles.push(tile('Bay of Bengal', r(m.sea_surface_temperature), '°C', `waves ${r(m.wave_height)} m at the forest’s edge`));
+    if (w) {
+      tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`, w.wind_speed_10m > 60 ? 'warn' : undefined));
+      tiles.push(tile('Rain, last 7 days', r(w.rain7, 0), 'mm', place));
+    }
+    footnote = 'Today’s conditions at the seaward edge of the Sundarbans. Cyclones here are most likely in May and in October and November.';
+  } else if (story.id === 'whales') {
+    const [m, w] = await Promise.all([grab(marine, -54.2, -36.35), grab(weather, lat, lon)]);
+    if (m) {
+      tiles.push(tile('Sea surface', r(m.sea_surface_temperature), '°C', 'the cold water krill depend on'));
+      tiles.push(tile('Wave height', r(m.wave_height), 'm', 'off Cumberland Bay'));
+    }
+    if (w) tiles.push(tile('Air at Grytviken', r(w.temperature_2m), '°C', `wind ${r(w.wind_speed_10m, 0)} km/h from the ${compass(w.wind_direction_10m)}`));
+    footnote = 'Whales cannot be counted live; these are today’s conditions on their feeding grounds.';
+  } else if (story.id === 'kelp') {
+    const [m, w] = await Promise.all([grab(marine, 36.65, -121.95), grab(weather, lat, lon)]);
+    if (m) {
+      tiles.push(tile('Water today', r(m.sea_surface_temperature), '°C', m.sea_surface_temperature > 17 ? 'warmer than giant kelp likes' : 'cool, as giant kelp likes', m.sea_surface_temperature > 17 ? 'warn' : undefined));
+      tiles.push(tile('Swell on the kelp', r(m.wave_height), 'm', 'big winter swells tear kelp loose'));
+    }
+    if (w) tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', `wind ${r(w.wind_speed_10m, 0)} km/h`));
+    footnote = 'Sea temperature comes from a coarse ocean model, not a buoy in the bay.';
+  } else if (story.id === 'methane') {
+    const [a, w] = await Promise.all([grab(air, lat, lon), grab(weather, lat, lon)]);
+    // micrograms per cubic metre to parts per billion (methane, 16.04 g/mol, at 25 °C and sea-level pressure)
+    if (a) tiles.push(tile('Methane, modelled', a.methane == null ? null : r(a.methane * 24.45 / 16.04, 0), 'ppb', 'regional model value, not a leak reading'));
+    if (w) tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `a plume would drift to the ${compass((w.wind_direction_10m + 180) % 360)}`));
+    if (a) tiles.push(tile('Nitrogen dioxide', r(a.nitrogen_dioxide, 0), 'µg/m³', 'from engines and flares'));
+    footnote = 'The methane figure is a forecast-model value on a grid about 45 km wide. It cannot show single leaks; satellites do that.';
   }
   return { tiles, time, source: 'Open-Meteo (ECMWF / CAMS models)', failed: tiles.length === 0 };
 }
@@ -307,6 +338,37 @@ export async function storyMetrics(story, eventList = []) {
     }
     if (a) tiles.push(tile('Air quality', r(a.us_aqi, 0), 'US AQI', aqiWord(a.us_aqi), a.us_aqi > 100 ? 'warn' : undefined));
     footnote = 'Honeybees forage in daylight above about 13 °C, in light wind and without rain.';
+  } else if (story.id === 'mangroves') {
+    const [m, w] = await Promise.all([grab(marine, 21.6, 89.6), grab(weather, lat, lon)]);
+    if (m) tiles.push(tile('Bay of Bengal', r(m.sea_surface_temperature), '°C', `waves ${r(m.wave_height)} m at the forest’s edge`));
+    if (w) {
+      tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `from the ${compass(w.wind_direction_10m)}`, w.wind_speed_10m > 60 ? 'warn' : undefined));
+      tiles.push(tile('Rain, last 7 days', r(w.rain7, 0), 'mm', place));
+    }
+    footnote = 'Today’s conditions at the seaward edge of the Sundarbans. Cyclones here are most likely in May and in October and November.';
+  } else if (story.id === 'whales') {
+    const [m, w] = await Promise.all([grab(marine, -54.2, -36.35), grab(weather, lat, lon)]);
+    if (m) {
+      tiles.push(tile('Sea surface', r(m.sea_surface_temperature), '°C', 'the cold water krill depend on'));
+      tiles.push(tile('Wave height', r(m.wave_height), 'm', 'off Cumberland Bay'));
+    }
+    if (w) tiles.push(tile('Air at Grytviken', r(w.temperature_2m), '°C', `wind ${r(w.wind_speed_10m, 0)} km/h from the ${compass(w.wind_direction_10m)}`));
+    footnote = 'Whales cannot be counted live; these are today’s conditions on their feeding grounds.';
+  } else if (story.id === 'kelp') {
+    const [m, w] = await Promise.all([grab(marine, 36.65, -121.95), grab(weather, lat, lon)]);
+    if (m) {
+      tiles.push(tile('Water today', r(m.sea_surface_temperature), '°C', m.sea_surface_temperature > 17 ? 'warmer than giant kelp likes' : 'cool, as giant kelp likes', m.sea_surface_temperature > 17 ? 'warn' : undefined));
+      tiles.push(tile('Swell on the kelp', r(m.wave_height), 'm', 'big winter swells tear kelp loose'));
+    }
+    if (w) tiles.push(tile('Air temperature', r(w.temperature_2m), '°C', `wind ${r(w.wind_speed_10m, 0)} km/h`));
+    footnote = 'Sea temperature comes from a coarse ocean model, not a buoy in the bay.';
+  } else if (story.id === 'methane') {
+    const [a, w] = await Promise.all([grab(air, lat, lon), grab(weather, lat, lon)]);
+    // micrograms per cubic metre to parts per billion (methane, 16.04 g/mol, at 25 °C and sea-level pressure)
+    if (a) tiles.push(tile('Methane, modelled', a.methane == null ? null : r(a.methane * 24.45 / 16.04, 0), 'ppb', 'regional model value, not a leak reading'));
+    if (w) tiles.push(tile('Wind', r(w.wind_speed_10m, 0), 'km/h', `a plume would drift to the ${compass((w.wind_direction_10m + 180) % 360)}`));
+    if (a) tiles.push(tile('Nitrogen dioxide', r(a.nitrogen_dioxide, 0), 'µg/m³', 'from engines and flares'));
+    footnote = 'The methane figure is a forecast-model value on a grid about 45 km wide. It cannot show single leaks; satellites do that.';
   }
   return { tiles, time, source: 'Open-Meteo (ECMWF / CAMS models)', footnote, failed: tiles.every((t) => t.value === '—') };
 }

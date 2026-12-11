@@ -248,6 +248,12 @@ function hookMaterials(model, { sway = 0, bleach = false }) {
   return shared;
 }
 
+// Where things are on the four newest dioramas (x, z across the disc; y up), read off the models.
+const MANGROVE = { low: 0.03, high: 0.052, ground: 0.045, surge: [0.12, 0.055, 0.15], flat: [-0.02, 0.33] };
+const WHALES = { sea: 0.02, chimney: [-0.07, 0.12, 0.06], spots: [[-0.1, 0.36, 0.13, 0.3], [0.1, 0.35, 0.11, 0.48], [0.0, 0.4, 0.14, 0.66]] };
+const KELP = { sea: 0.3, otters: [[-0.15, 0.2], [0.2, 0.28]] };
+const METHANE = { leak: [0.25, 0.06, 0.14], flare: [0.31, 0.11, 0.15], road: [[-0.15, 0.42], [-0.08, 0.2], [0.13, 0.2]] };
+
 /**
  * @param {string} id      story id
  * @param {THREE.Group} holder  group the effects are added to (same space as the model)
@@ -494,6 +500,94 @@ export function attachFx(id, holder, model) {
       // the orchard hums; then the hives fall quiet; then, with flowers and care, the bees build back
       const health = 1 - ramp(c, 0.3, 0.5) * 0.85 + ramp(c, 0.72, 0.95) * 0.85;
       swarms.forEach((sw, i) => { sw.material.uniforms.uOpacity.value = Math.max(0.08, health - (i === 1 ? 0.15 : 0) * (1 - health)); sw.material.uniforms.uSize.value = 0.008; });
+    });
+  } else if (id === 'mangroves') {
+    shared = hookMaterials(model, { sway: 0.004 });
+    const tide = add(water('#7a6a4e', 0.55)); tide.scale.set(0.38, 1, 0.48);
+    const rain = add(particles({ count: 280, mode: 0, color: '#b9d3e6', size: 0.008, speed: 1.2, top: 0.8, area: 0.9, sway: 0.004, opacity: 0 }));
+    const surge = add(particles({ count: 170, mode: 2, color: '#eef5f5', size: 0.018, speed: 0.4, top: 0.015, area: 0.5, sway: 0.006, opacity: 0, origin: MANGROVE.surge }));
+    const young = [];
+    for (let i = 0; i < 18; i++) { const s = add(sapling(0.028 + (i % 3) * 0.006, i % 2 ? '#5f8f3a' : '#75a348')); const [x, z] = MANGROVE.flat; s.position.set(x + ((i % 6) - 2.5) * 0.034, MANGROVE.ground, z + (Math.floor(i / 6) - 1) * 0.034); young.push({ m: s, at: 0.66 + (i % 6) * 0.03 + Math.floor(i / 6) * 0.02 }); }
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.1, bird('#ffffff', 0.05), 'wings', i * 2.2)), r: 0.3 + i * 0.09, h: 0.32 + i * 0.05, w: 0.45 - i * 0.07, ph: i * 2.2, beat: 2.2, glide: 0.35 });
+    tick.push(() => {
+      const c = loop(48);
+      // the tide breathes in and out among the roots; a cyclone drives rain and waves at the forest; then young trees go in on the bare mud
+      const storm = ramp(c, 0.3, 0.38) * (1 - ramp(c, 0.54, 0.62));
+      tide.position.y = MANGROVE.low + (MANGROVE.high - MANGROVE.low) * (0.5 - 0.5 * Math.cos(time * 0.5)) + storm * 0.012;
+      rain.material.uniforms.uOpacity.value = 0.8 * storm; surge.material.uniforms.uOpacity.value = 0.85 * storm;
+      if (shared) shared.uSwayAmp.value = 0.004 + 0.012 * storm;
+      const reset = 1 - ramp(c, 0.95, 1.0);
+      for (const s of young) s.m.scale.setScalar(Math.max(0.0001, ramp(c, s.at, s.at + 0.1) * reset));
+      for (const b of birds) b.m.visible = storm < 0.3;
+    });
+  } else if (id === 'whales') {
+    const smoke = add(particles({ count: 60, mode: 1, color: '#8d8d8a', size: 0.03, speed: 0.08, top: 0.22, area: 0.07, sway: 0.02, opacity: 0, origin: WHALES.chimney }));
+    const pod = WHALES.spots.map(([x, z, size, at], i) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); add(g);
+      const m = actor('whale', size, null, 'fish', i * 2.1); g.add(m);
+      const blow = add(particles({ count: 40, mode: 1, color: '#ffffff', size: 0.022, speed: 0.9, top: size * 0.55, area: 0.035, sway: 0.006, opacity: 0, origin: [x, WHALES.sea, z] }));
+      return { g, m, blow, at, size, ph: i * 2.3, last: -99 };
+    });
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.09, bird('#f4f4f0', 0.045), 'wings', i * 2)), r: 0.22 + i * 0.07, h: 0.3 + i * 0.05, w: 0.5 - i * 0.07, ph: i * 2 });
+    tick.push(() => {
+      const c = loop(54);
+      // the station still smokes over an empty bay; the smoke dies away; then, one at a time, the whales come back
+      smoke.material.uniforms.uOpacity.value = 0.5 * (1 - ramp(c, 0.1, 0.22)) * ramp(c, 0.0, 0.03);
+      pod.forEach((w) => {
+        const here = ramp(c, w.at, w.at + 0.05) * (1 - ramp(c, 0.95, 1.0));
+        // each whale swims a small circle, arching up through the surface to breathe and sliding back under
+        const s = time * 0.42 + w.ph; const rise = Math.sin(s); const a = time * 0.16 + w.ph; const r = w.size * 0.4;
+        w.m.position.set(Math.cos(a) * r, WHALES.sea - w.size * 0.2 + rise * w.size * 0.16, Math.sin(a) * r);
+        w.m.rotation.set(-Math.cos(s) * 0.22, -a, 0); pose(w.m, time * 1.6 + w.ph, 0.05);
+        w.g.scale.setScalar(Math.max(0.0001, here));
+        const up = rise > 0.86 && here > 0.9;
+        if (up && time - w.last > 6) { w.last = time; sound('blow', 0.5); }
+        w.blow.material.uniforms.uOrigin.value.set(w.g.position.x + w.m.position.x + Math.sin(a) * -w.size * 0.3, WHALES.sea, w.g.position.z + w.m.position.z + Math.cos(a) * w.size * 0.3);
+        w.blow.material.uniforms.uOpacity.value = 0.9 * (1 - ramp(time - w.last, 0.2, 1.6)) * here;
+      });
+    });
+  } else if (id === 'kelp') {
+    shared = hookMaterials(model, { sway: 0.014 });
+    const sea = add(water('#2f8591', 0.2)); sea.scale.set(0.47, 1, 0.24); sea.position.set(0, KELP.sea, 0.24);
+    add(particles({ count: 90, mode: 1, color: '#d5f3ff', size: 0.009, speed: 0.12, top: KELP.sea, area: 0.3, sway: 0.01, opacity: 0.6, additive: true, origin: [0, 0, 0.22] }));
+    const otters = KELP.otters.map(([x, z], i) => ({ m: add(actor('otter', 0.13 - i * 0.02)), x, z, ph: i * 2.6, last: -99 }));
+    const fish = [0, 1, 2, 3, 4].map((i) => ({ m: add(actor('cod', 0.045 + (i % 3) * 0.008, null, 'fish', i * 1.7)), h: 0.1 + i * 0.035, w: (i % 2 ? -1 : 1) * (0.3 + i * 0.04), ph: i * 1.7 }));
+    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.1, bird('#f4f4f0', 0.05), 'wings', i * 2.4)), r: 0.35 + i * 0.1, h: KELP.sea + 0.3 + i * 0.07, w: 0.5 - i * 0.1, ph: i * 2.4 });
+    tick.push(() => {
+      // the otters float on their backs at the surface, turning slowly; every so often one cracks a shell on its chest
+      // rockfish thread between the stalks, keeping to the water in front of the rocks
+      for (const f of fish) { const a = time * f.w + f.ph; f.m.position.set(Math.cos(a) * 0.36, f.h + Math.sin(a * 1.3) * 0.02, 0.24 + Math.sin(a) * 0.1); f.m.rotation.set(0, Math.atan2(-Math.sin(a) * 0.36 * Math.sign(f.w), Math.cos(a) * 0.1 * Math.sign(f.w)), 0); pose(f.m, time * 8, 0.14); }
+      otters.forEach((o, i) => {
+        o.m.position.set(o.x + Math.sin(time * 0.21 + o.ph) * 0.05, KELP.sea + 0.004 + Math.sin(time * 1.3 + o.ph) * 0.005, o.z + Math.cos(time * 0.17 + o.ph) * 0.05);
+        const tap = time - o.last < 2.2 ? Math.sin((time - o.last) * 22) * 0.05 : 0;
+        o.m.rotation.set(tap + Math.sin(time * 1.1 + o.ph) * 0.05, time * 0.12 + o.ph, Math.sin(time * 0.9 + o.ph) * 0.07);
+        if (i === 0 && time - o.last > 17) { o.last = time; sound('otter', 0.45); }
+      });
+    });
+  } else if (id === 'methane') {
+    const [lx, ly, lz] = METHANE.leak;
+    const flame = add(particles({ count: 34, mode: 1, color: '#ffa23a', size: 0.02, speed: 1.1, top: 0.06, area: 0.02, sway: 0.006, additive: true, origin: METHANE.flare }));
+    add(particles({ count: 90, mode: 2, color: '#e3c690', size: 0.012, speed: 0.1, top: 0.1, area: 0.6, sway: 0.02, opacity: 0.4 }));
+    // the leak, drawn the way plume maps colour it: faint purple at the edge, yellow where the gas is thickest
+    const outer = add(particles({ count: 150, mode: 1, color: '#9a4dff', size: 0.07, speed: 0.11, top: 0.5, area: 0.32, sway: 0.05, opacity: 0, origin: [lx, ly, lz] }));
+    const inner = add(particles({ count: 90, mode: 1, color: '#ffd84a', size: 0.03, speed: 0.13, top: 0.4, area: 0.16, sway: 0.03, opacity: 0, additive: true, origin: [lx, ly, lz] }));
+    const craft = add(actor('sat-eo', 0.16));
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1.0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    band.position.y = 0.03; add(band);
+    const truck = add(actor('truck', 0.06)); void flame;
+    tick.push(() => {
+      const c = loop(46);
+      // nothing to see at first; a satellite passes over and its sweep shows the plume; a crew drives in and seals it; the next pass finds clean air
+      const pass = (a, b) => { const u = (c - a) / (b - a); return u > 0 && u < 1 ? u : -1; };
+      const u = Math.max(pass(0.16, 0.34), pass(0.72, 0.9));
+      craft.visible = u >= 0; band.material.opacity = u >= 0 ? 0.22 * Math.sin(Math.PI * u) : 0;
+      if (u >= 0) { const x = -0.6 + 1.2 * u; craft.position.set(x, 0.7, 0); craft.rotation.set(0, Math.PI / 2, 0); band.position.x = x; }
+      const seen = ramp(c, 0.22, 0.3) * (1 - ramp(c, 0.56, 0.68));
+      outer.material.uniforms.uOpacity.value = 0.5 * seen; inner.material.uniforms.uOpacity.value = 0.5 * seen;
+      const drive = ramp(c, 0.36, 0.52) * (1 - ramp(c, 0.9, 0.99));
+      const leg = Math.min(1.999, drive * 2) | 0; const [ax, az] = METHANE.road[leg]; const [bx, bz] = METHANE.road[leg + 1]; const f = Math.min(1, drive * 2 - leg);
+      truck.position.set(ax + (bx - ax) * f, 0.034, az + (bz - az) * f);
+      truck.rotation.y = Math.atan2(bx - ax, bz - az); truck.visible = drive > 0.01;
     });
   }
 
