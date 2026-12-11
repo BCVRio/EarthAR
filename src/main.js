@@ -138,6 +138,15 @@ async function boot() {
   stage.on('grabscale', (f) => { if (app.flying) return; if (stage.headset && !app.surface && app.state !== 'placing') return; // in a headset the size is set while placing, then locked
     if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
   stage.uiHit = (ray) => spatial.hits(ray);
+  stage.on('sfx', (kind) => audio.tone(kind));
+  // every on-screen button answers with a sound; the few with a recorded sound of their own keep just that
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('button'); if (!b || b.disabled) return;
+    if (b.matches('#btn-begin, #btn-reset, #btn-ar, #btn-3d, [data-story]')) return;
+    if (b.id === 'btn-sound') { setTimeout(() => audio.tone('on'), 0); return; }
+    if (b.hasAttribute('aria-pressed')) { setTimeout(() => audio.tone(b.getAttribute('aria-pressed') === 'true' ? 'on' : 'off'), 0); return; }
+    audio.tone(b.id.startsWith('zoom') ? 'zoom' : b.matches('[data-layer], [role="tab"], [data-d]') ? 'tab' : b.dataset.act === 'close' ? 'close' : b.id === 'btn-place' ? 'lock' : 'tap');
+  });
   // bare hands on the globe
   const handsOn = () => !app.surface && !app.flying && globe.anchor.visible && (stage.headset || app.state !== 'placing');
   stage.on('grabmove', (d) => { if (handsOn()) { stage.nudge(globe, d); spatial.markDirty(); } });

@@ -196,8 +196,8 @@ export class Stage {
     this.bar.renderOrder = 12; this.bar.visible = false; this.scene.add(this.bar);
     this.barPad = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.08), new THREE.MeshBasicMaterial({ visible: false })); this.bar.add(this.barPad); // generous target
     for (const [i, c] of this.controllers.entries()) {
-      c.addEventListener('selectstart', () => { if (this._barHit(i)) { this._barGrab = { i, dist: this.rayOf(i).ray.origin.distanceTo(this.bar.position) }; this.bar.material.color.set(0x59e6ff); } });
-      c.addEventListener('selectend', () => { if (this._barGrab?.i === i) { this._barGrab = null; this._barUsed = performance.now(); this.bar.material.color.set(0xdff6ff); } });
+      c.addEventListener('selectstart', () => { if (this._barHit(i)) { this._barGrab = { i, dist: this.rayOf(i).ray.origin.distanceTo(this.bar.position) }; this.bar.material.color.set(0x59e6ff); this.handlers.sfx?.('grab'); } });
+      c.addEventListener('selectend', () => { if (this._barGrab?.i === i) { this._barGrab = null; this._barUsed = performance.now(); this.bar.material.color.set(0xdff6ff); this.handlers.sfx?.('drop'); } });
     }
   }
   _barHit(i) { if (!this.bar?.visible) return false; this.bar.updateMatrixWorld(true); return this.rayOf(i).intersectObject(this.bar, true).length > 0; }

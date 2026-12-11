@@ -66,7 +66,7 @@ export class SpatialPanel {
     this._side(pl);
     this._point();
     this._press(dt);
-    if (this._hv !== this.hover) { this.hover = this._hv; this.dirty = true; } // one comparison, so a hovering finger does not redraw the menu every frame
+    if (this._hv !== this.hover) { this.hover = this._hv; this.dirty = true; if (this.hover >= 0) window.earthar?.audio?.tone('hover'); } // one comparison, so a hovering finger does not redraw the menu every frame
     if (this.dirty) { this.draw(); this.dirty = false; }
   }
 
@@ -97,7 +97,7 @@ export class SpatialPanel {
       if (Math.abs(l.x) < 0.5 && Math.abs(l.y) < 0.375 && l.z > -0.08 && l.z < 0.12) {
         const k = this._buttonAt({ x: l.x + 0.5, y: l.y / 0.75 + 0.5 });
         if (k >= 0) this._hv = k;
-        if (z != null && z > 0.01 && l.z <= 0.01 && this.pressWait === 0 && k >= 0) { this.buttons[k].fn(); this.pressWait = 0.6; this.dirty = true; }
+        if (z != null && z > 0.01 && l.z <= 0.01 && this.pressWait === 0 && k >= 0) { this._fire(k); this.pressWait = 0.6; this.dirty = true; }
         this._z[i] = l.z; return;
       }
       if (!this.side.visible) return;
@@ -108,6 +108,7 @@ export class SpatialPanel {
       }
     });
   }
+  _fire(k) { const b = this.buttons[k]; if (b.sfx) window.earthar?.audio?.tone(b.sfx); b.fn(); }
   _buttonAt(uv) {
     const x = uv.x * W, y = (1 - uv.y) * H;
     return this.buttons.findIndex((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
@@ -131,17 +132,17 @@ export class SpatialPanel {
   /** @returns true when the ray hit the panel (even between buttons). */
   handleSelect(raycaster) {
     if (!this.enabled) return false;
-    if (this.side.visible && raycaster.intersectObject(this.side, false).length) { this.a.reset(); return true; }
+    if (this.side.visible && raycaster.intersectObject(this.side, false).length) { window.earthar?.audio?.tone('open'); this.a.reset(); return true; }
     const hit = raycaster.intersectObject(this.mesh, false)[0];
     if (!hit?.uv) return false;
     const k = this._buttonAt(hit.uv);
-    if (k >= 0) { this.buttons[k].fn(); this.dirty = true; }
+    if (k >= 0) { this._fire(k); this.dirty = true; }
     return true;
   }
 
   // ------------------------------------------------------------ drawing
   /** opts: on (filled), color, dot (colour chip + left-aligned label), small */
-  btn(x, y, w, h, label, fn, { on = false, color = '#59e6ff', dot = null, small = false } = {}) {
+  btn(x, y, w, h, label, fn, { on = false, color = '#59e6ff', dot = null, small = false, sfx = 'tap' } = {}) {
     const g = this.g; const hot = this.buttons.length === this.hover;
     g.beginPath(); g.roundRect(x, y, w, h, 16);
     g.fillStyle = on ? color : hot ? 'rgba(40,96,124,0.95)' : 'rgba(14,38,54,0.92)'; g.fill();
@@ -151,7 +152,7 @@ export class SpatialPanel {
       g.fillStyle = dot; g.beginPath(); g.roundRect(x + 16, y + h / 2 - 16, 10, 32, 5); g.fill();
       g.fillStyle = on ? '#021018' : '#e9f8ff'; g.textAlign = 'left'; g.fillText(label.toUpperCase(), x + 42, y + h / 2 + 1, w - 56);
     } else { g.textAlign = 'center'; g.fillText(label.toUpperCase(), x + w / 2, y + h / 2 + 1, w - 24); }
-    this.buttons.push({ x, y, w, h, fn });
+    this.buttons.push({ x, y, w, h, fn, sfx });
   }
   label(text, x, y) { const g = this.g; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `500 22px ${MONO}`; g.fillStyle = '#8eb2c4'; g.fillText(text.toUpperCase(), x, y); }
   grid(items, cols, y, h, gap, each) {
@@ -190,23 +191,23 @@ export class SpatialPanel {
       this.btn(PAD, 488, bw, 100, 'Smaller', () => this.a.scale(1 / 1.25));
       this.btn(PAD + bw + 14, 488, bw, 100, 'Bigger', () => this.a.scale(1.25));
       this.btn(PAD + 2 * (bw + 14), 488, bw, 100, 'Bring in front of me', () => this.a.front(), { small: true });
-      this.btn(PAD, 640, 520, 110, 'Lock globe here', () => this.a.place(), { on: true });
+      this.btn(PAD, 640, 520, 110, 'Lock globe here', () => this.a.place(), { on: true, sfx: 'lock' });
     } else if (this.state === 'placed') {
       body('Run your hand across the globe to spin it, or pinch and drag in the air. Touch a marker with a fingertip to open its story. Point and pinch to choose things on this menu.');
-      this.btn(PAD, 470, 520, 110, 'Begin', () => this.a.begin(), { on: true });
+      this.btn(PAD, 470, 520, 110, 'Begin', () => this.a.begin(), { on: true, sfx: null });
     } else if (this.state === 'explore') {
       // tabs: one clear grid at a time
       const tw = (W - PAD * 2 - 2 * 14) / 3;
-      TABS.forEach(([id, name], i) => this.btn(PAD + i * (tw + 14), 156, tw, 72, name, () => { this.tab = id; }, { on: this.tab === id, small: true }));
+      TABS.forEach(([id, name], i) => this.btn(PAD + i * (tw + 14), 156, tw, 72, name, () => { this.tab = id; }, { on: this.tab === id, small: true, sfx: 'tab' }));
       const top = 262;
       if (this.tab === 'stories') {
-        this.grid(STORIES, 4, top, 100, 14, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, small: true }));
+        this.grid(STORIES, 4, top, 100, 14, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, small: true, sfx: null }));
       } else if (this.tab === 'data') {
-        const end = this.grid(LAYERS, 3, top, 100, 14, (l, x, y, w, h) => this.btn(x, y, w, h, l.name, () => this.a.layer(l.id), { on: app?.layer === l.id, small: true }));
+        const end = this.grid(LAYERS, 3, top, 100, 14, (l, x, y, w, h) => this.btn(x, y, w, h, l.name, () => this.a.layer(l.id), { on: app?.layer === l.id, small: true, sfx: 'tab' }));
         const sw = (W - PAD * 2 - 2 * 14) / 3;
-        this.btn(PAD, end + 16, sw, 90, `Satellites: ${app?.satsOn ? 'on' : 'off'}`, () => this.a.sats(), { on: !!app?.satsOn, color: '#6dffc0', small: true });
-        this.btn(PAD + sw + 14, end + 16, sw, 90, `Starlink: ${app?.starlinkNote || (app?.starlinkOn ? 'on' : 'off')}`, () => this.a.starlink(), { on: !!app?.starlinkOn, color: '#dfe9ff', small: true });
-        this.btn(PAD + 2 * (sw + 14), end + 16, sw, 90, `Planets: ${app?.planetsOn ? 'on' : 'off'}`, () => this.a.planets(), { on: !!app?.planetsOn, color: '#ffd27a', small: true });
+        this.btn(PAD, end + 16, sw, 90, `Satellites: ${app?.satsOn ? 'on' : 'off'}`, () => this.a.sats(), { on: !!app?.satsOn, color: '#6dffc0', small: true, sfx: app?.satsOn ? 'off' : 'on' });
+        this.btn(PAD + sw + 14, end + 16, sw, 90, `Starlink: ${app?.starlinkNote || (app?.starlinkOn ? 'on' : 'off')}`, () => this.a.starlink(), { on: !!app?.starlinkOn, color: '#dfe9ff', small: true, sfx: app?.starlinkOn ? 'off' : 'on' });
+        this.btn(PAD + 2 * (sw + 14), end + 16, sw, 90, `Planets: ${app?.planetsOn ? 'on' : 'off'}`, () => this.a.planets(), { on: !!app?.planetsOn, color: '#ffd27a', small: true, sfx: app?.planetsOn ? 'off' : 'on' });
       } else {
         const d = this.globe.radius * 2; const bw = (W - PAD * 2 - 2 * 14) / 3;
         this.label(`Globe · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across · locked`, PAD, top + 22);
