@@ -1,7 +1,7 @@
 // A close-up of whatever spacecraft is selected: a model that floats beside the globe and turns slowly,
-// while the panel carries the writing. The station has its own model; other satellites use one of three
-// representative models (Earth observation, polar weather, geostationary weather): they show the kind of
-// spacecraft, not the exact one.
+// while the panel carries the writing. The station has its own model; other satellites use one of eight
+// representative models (imaging, radar, ocean height, polar weather, geostationary, spinning drum, small
+// satellite, Starlink), chosen by name in data/satellites.js: they show the family of spacecraft, not the exact one.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PROFILE } from '../profile.js';
@@ -34,9 +34,37 @@ function dish(r) {
   const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, r * 0.8, 6), dark()); feed.position.y = r * 0.35;
   g.add(d, feed); return g;
 }
-/** kind: 'eo' (Earth observation), 'weather' (polar weather), 'geo' (geostationary weather) */
+/** kind: 'eo' (Earth observation), 'weather' (polar weather), 'geo' (geostationary weather), plus simpler stand-ins for the other families */
 function build(kind) {
   const g = new THREE.Group();
+  if (kind === 'starlink') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.28), white()); body.position.y = -0.3; g.add(body);
+    const sail = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.7, 0.006), panelMat()); sail.position.set(0, 0.07, -0.13); g.add(sail);
+    return g;
+  }
+  if (kind === 'drum') {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.4, 32), panelMat()); g.add(drum);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 20), foil()); top.position.y = 0.28; g.add(top);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.2, 6), dark()); ant.position.y = 0.44; g.add(ant);
+    return g;
+  }
+  if (kind === 'cubesat') {
+    const bus = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.38), white()); g.add(bus);
+    for (const s of [1, -1]) { const w = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.006, 0.36), panelMat()); w.position.x = s * 0.21; g.add(w); }
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 20).rotateX(Math.PI / 2), dark()); lens.position.z = 0.2; g.add(lens);
+    return g;
+  }
+  if (kind === 'altimeter') {
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.56, 3).rotateZ(Math.PI / 2), panelMat()); roof.scale.set(1, 0.8, 1.1); g.add(roof);
+    const d = dish(0.11); d.rotation.z = Math.PI; d.position.y = -0.16; g.add(d);
+    return g;
+  }
+  if (kind === 'radar') {
+    const bus = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.18), foil()); g.add(bus);
+    g.add(wing(0.34, 0.15, 1), wing(0.34, 0.15, -1));
+    const sar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.95), white()); sar.position.y = -0.13; g.add(sar);
+    return g;
+  }
   if (kind === 'geo') {
     const bus = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.2), foil()); g.add(bus);
     g.add(wing(0.62, 0.2, 1));
@@ -86,7 +114,7 @@ export class Showcase {
     }).catch(fallback);
     return holder;
   }
-  /** kind: 'iss' | 'eo' | 'weather' | 'geo' */
+  /** kind: 'iss' | 'eo' | 'weather' | 'geo' | 'radar' | 'altimeter' | 'drum' | 'cubesat' | 'starlink' */
   show(kind, color = '#7fe8ff') {
     if (this.kind !== kind) { this.spin.clear(); this.spin.add(this._model(kind)); this.kind = kind; }
     this.ring.material.color.set(color); this.target = 1; this.group.visible = true;

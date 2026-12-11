@@ -95,6 +95,13 @@ const ATMO_FRAG = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
+let ringTex;
+function ringTexture() {
+  if (ringTex) return ringTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.stroke();
+  ringTex = new THREE.CanvasTexture(c); return ringTex;
+}
 function glowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
@@ -358,6 +365,13 @@ export class Globe {
     else { this._issFrom.copy(this.iss.position); this._issTo.copy(to); this._issT = 0; this._issDur = seconds; }
   }
 
+  /**
+   * How far from the globe's centre (in globe radii) a satellite is drawn. True to scale up to 2,000 km;
+   * higher orbits are drawn progressively closer, otherwise a geostationary satellite would sit
+   * 6.6 radii out: metres away from a table-sized globe, somewhere across the room.
+   */
+  static drawR(altitude) { const h = altitude / 6371; return h <= 0.32 ? 1 + h : 1.32 + 0.3 * Math.log(h / 0.32); }
+
   _buildSats() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
@@ -379,7 +393,7 @@ export class Globe {
     const c = new THREE.Color(); const v = new THREE.Vector3();
     fixes.forEach((f, i) => {
       if (!f) { pos[i * 3 + 1] = 1e6; return; } // parked far away: never drawn or picked
-      dirFromLatLon(f.lat, f.lon, v).multiplyScalar(1 + f.altitude / 6371);
+      dirFromLatLon(f.lat, f.lon, v).multiplyScalar(Globe.drawR(f.altitude));
       pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
       c.set(f.label ? '#ffffff' : f.color); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
       if (f.label) {
@@ -414,7 +428,16 @@ export class Globe {
     this._swarmFrom = cur; this._swarmTo = to; this._swarmT = first ? 1 : 0; this._swarmDur = Math.max(0.5, seconds);
     if (first) this.swarm.geometry.setAttribute('position', new THREE.BufferAttribute(to.slice(), 3));
   }
-  showSwarm(on) { if (this.swarm) this.swarm.visible = on; this._swarmOn = on; }
+  showSwarm(on) { if (this.swarm) this.swarm.visible = on; this._swarmOn = on; if (!on) this.markSwarm(-1); }
+  /** Ring one member of the swarm (or -1 for none) so it can be followed among the thousands. */
+  markSwarm(i) {
+    if (!this.swarmMark) {
+      this.swarmMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTexture(), color: '#7fe8ff', transparent: true, depthWrite: false, depthTest: false }));
+      this.swarmMark.scale.setScalar(0.07); this.swarmMark.renderOrder = 6; this.swarmMark.visible = false; this.spin.add(this.swarmMark);
+    }
+    this._swarmPick = i; this.swarmMark.visible = i >= 0 && !!this.swarm?.visible;
+    if (this.swarmMark.visible) this.swarmMark.position.fromBufferAttribute(this.swarm.geometry.attributes.position, i);
+  }
   _moveSwarm(dt) {
     if (!this.swarm?.visible || !this._swarmTo) return;
     this._swarmT = Math.min(1.3, this._swarmT + dt / this._swarmDur); // runs on a little past the target if the next fix is late
@@ -427,6 +450,7 @@ export class Globe {
       o[i] = x * s; o[i + 1] = y * s; o[i + 2] = z * s;
     }
     p.needsUpdate = true;
+    if (this.swarmMark?.visible) this.swarmMark.position.fromBufferAttribute(p, this._swarmPick);
   }
   showSats(on) { this.satPoints.visible = this.satLabels.visible = on; if (!on) this.satTrack.visible = false; }
   /** Draw where a satellite will fly during its next orbit (or clear it with null). */
@@ -434,8 +458,8 @@ export class Globe {
     if (!points?.length) { this.satTrack.visible = false; return; }
     const v = new THREE.Vector3();
     this.satTrack.geometry.dispose();
-    this.satTrack.geometry = new THREE.BufferGeometry().setFromPoints(points.map((p) => dirFromLatLon(p.lat, p.lon, v).multiplyScalar(1 + p.altitude / 6371).clone()));
-    this.satTrack.material.color.set(color); this.satTrack.visible = this.satPoints.visible;
+    this.satTrack.geometry = new THREE.BufferGeometry().setFromPoints(points.map((p) => dirFromLatLon(p.lat, p.lon, v).multiplyScalar(Globe.drawR(p.altitude)).clone()));
+    this.satTrack.material.color.set(color); this.satTrack.visible = this.satPoints.visible || !!this.swarm?.visible;
   }
 
   // ---------------------------------------------------------------- state
@@ -607,14 +631,17 @@ export class Globe {
     if (beacons && this.beaconsShown > 0.5) targets.push(...this.pickables);
     if (beacons && this.iss.visible) targets.push(this.issHit);
     if (beacons && this.satPoints.visible) { raycaster.params.Points.threshold = 0.03 * this.radius; targets.push(this.satPoints); }
+    if (beacons && this.swarm?.visible) { raycaster.params.Points.threshold = Math.max(raycaster.params.Points.threshold ?? 0, 0.02 * this.radius); targets.push(this.swarm); }
     if (earth) targets.push(this.earth);
     const hits = raycaster.intersectObjects(targets, false);
     if (!hits.length) return null;
     const earthHit = hits.find((h) => h.object === this.earth);
     const satHit = hits.find((h) => h.object === this.satPoints);
-    const beaconHit = hits.find((h) => h.object !== this.earth && h.object !== this.satPoints);
+    const swarmHit = hits.filter((h) => h.object === this.swarm).sort((x, y) => x.distanceToRay - y.distanceToRay)[0];
+    const beaconHit = hits.find((h) => h.object !== this.earth && h.object !== this.satPoints && h.object !== this.swarm);
     if (beaconHit && (!earthHit || beaconHit.distance < earthHit.distance + 0.06 * this.radius * (this.markerScale ?? 1))) return beaconHit.object.userData.pick;
     if (satHit && (!earthHit || satHit.distance < earthHit.distance)) return { type: 'sat', index: satHit.index };
+    if (swarmHit && (!earthHit || swarmHit.distance < earthHit.distance)) return { type: 'starlink', index: swarmHit.index };
     if (earthHit) {
       const dir = this.spin.worldToLocal(earthHit.point.clone()).normalize();
       return { type: 'earth', dir, ...latLonFromDir(dir) };

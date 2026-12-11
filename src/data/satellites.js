@@ -63,6 +63,27 @@ async function loadGroup(g) {
  * Resolves to { recs, total } (total = how many are in orbit); rejects if the feed is unreachable.
  */
 let starlink = null;
+/** '19074A' (international designator) -> { year: 2019, launch: 74 } */
+function launchOf(intl) {
+  const m = /^(\d\d)(\d{3})/.exec(intl ?? ''); if (!m) return {};
+  const yy = +m[1]; return { year: yy < 57 ? 2000 + yy : 1900 + yy, launch: +m[2] };
+}
+
+/**
+ * Which close-up model suits a satellite. The models show the family of spacecraft (its general shape),
+ * not the exact one. Returns { kind, what } where `what` names the family in plain words.
+ */
+export function modelFor(s, altitude = 0) {
+  const n = s.name.toUpperCase();
+  if (s.starlink) return { kind: 'starlink', what: 'a Starlink satellite: a flat body with one tall solar panel' };
+  if (/^METEOSAT[- ]?(8|9|10|11)\b|^FENGYUN 2|^SCD \d/.test(n)) return { kind: 'drum', what: 'a spinning drum-shaped satellite, covered in solar cells' };
+  if (altitude > 20000) return { kind: 'geo', what: 'a geostationary satellite, parked high above one spot on the equator' };
+  if (/SENTINEL-1|RADARSAT|TERRASAR|TANDEM-X|COSMO-SKYMED|^CSG-|ALOS|KOMPSAT-5|GAOFEN-3\b|GAOFEN-12|BIOMASS|NISAR|SAOCOM|RISAT|ICEYE|CAPELLA|UMBRA|PAZ\b|SMAP/.test(n)) return { kind: 'radar', what: 'a radar satellite: its long flat antenna sees through cloud and darkness' };
+  if (/SENTINEL-6|JASON|SWOT|SARAL|HAIYANG-2|CRYOSAT/.test(n)) return { kind: 'altimeter', what: 'an ocean-height satellite: it bounces radar off the sea to measure its level' };
+  if (/FLOCK|DOVE|LEMUR|CUBESAT|NEMO-HD|SRMSAT|TECHSAT|TUBSAT|KENT RIDGE|CARBONITE|SPIRE/.test(n)) return { kind: 'cubesat', what: 'a small satellite, from shoebox to suitcase size' };
+  if (s.group.id === 'weather') return { kind: 'weather', what: 'a polar-orbiting weather satellite' };
+  return { kind: 'eo', what: 'an Earth-imaging satellite: a telescope pointed at the ground' };
+}
 export async function loadStarlink(max = 4000) {
   if (starlink) return starlink;
   const key = 'earthxr:starlink'; let text = null;
@@ -77,14 +98,16 @@ export async function loadStarlink(max = 4000) {
     } finally { clearTimeout(timer); }
   }
   const lines = text.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean); const all = [];
+  const group = { id: 'starlink', label: 'Starlink internet satellite', color: '#dfe9ff' };
   for (let i = 0; i + 2 < lines.length + 1; i += 3) {
     if (!lines[i + 1]?.startsWith('1 ') || !lines[i + 2]?.startsWith('2 ')) continue;
-    try { const rec = sat.twoline2satrec(lines[i + 1], lines[i + 2]); if (!rec.error) all.push(rec); } catch { /* skip a bad entry */ }
+    try { const rec = sat.twoline2satrec(lines[i + 1], lines[i + 2]); if (!rec.error) all.push({ rec, name: lines[i].trim(), intl: lines[i + 1].slice(9, 17).trim() }); } catch { /* skip a bad entry */ }
   }
   if (!all.length) throw new Error('empty');
   const step = Math.max(1, all.length / max); const recs = [];
-  for (let i = 0; i < all.length && recs.length < max; i += step) recs.push(all[Math.floor(i)]);
-  starlink = { recs, total: all.length };
+  const items = [];
+  for (let i = 0; i < all.length && recs.length < max; i += step) { const a = all[Math.floor(i)]; recs.push(a.rec); items.push({ name: a.name, id: a.rec.satnum, rec: a.rec, group, note: null, periodMin: (2 * Math.PI) / a.rec.no, starlink: launchOf(a.intl), inclination: (a.rec.inclo * 180) / Math.PI }); }
+  starlink = { recs, items, total: all.length };
   return starlink;
 }
 /** Fill out[3i..] with lat, lon, altitude (km) for recs[from..to) at a time. */

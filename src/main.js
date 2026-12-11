@@ -90,7 +90,7 @@ async function boot() {
       const tw = tweens[i]; tw.t = Math.min(tw.dur, tw.t + dt); tw.fn(tw.t / tw.dur);
       if (tw.t >= tw.dur) { tweens.splice(i, 1); tw.done(); }
     }
-    globe.update(dt, stage.viewCamera); spatial.update(dt); if (showcase.target && !(app.state === 'probe' && (app.probe?.sat || app.probe?.iss))) { showcase.hide(); globe.setSatTrack(null); } // the close-up only lives while its own panel is open
+    globe.update(dt, stage.viewCamera); spatial.update(dt); if (showcase.target && !(app.state === 'probe' && (app.probe?.sat || app.probe?.iss))) { showcase.hide(); globe.setSatTrack(null); globe.markSwarm?.(-1); } // the close-up only lives while its own panel is open
     showcase.update(dt, showcasePose()); updateSpace(dt); updateDetail(dt); updateSurface(dt);
   });
   setDiameter(HOME_DIAMETER, true);
@@ -173,6 +173,10 @@ async function boot() {
     if (globe.satPoints.visible) {
       const local = globe.spin.worldToLocal(tip.clone()); const pos = globe.satPoints.geometry.attributes.position; const lim = 0.03 / globe.radius;
       for (let i = 0; i < pos.count; i++) { const d = Math.hypot(pos.getX(i) - local.x, pos.getY(i) - local.y, pos.getZ(i) - local.z); if (d < lim) take(d * globe.radius, 0.03, () => openSat(i)); }
+    }
+    if (globe.swarm?.visible) {
+      const local = globe.spin.worldToLocal(tip.clone()); const a = globe.swarm.geometry.attributes.position.array; const lim = 0.025 / globe.radius;
+      for (let i = 0, k = 0; k < a.length; i++, k += 3) { const dx = a[k] - local.x; if (dx > lim || dx < -lim) continue; const d = Math.hypot(dx, a[k + 1] - local.y, a[k + 2] - local.z); if (d < lim) take(d * globe.radius + 0.004, 0.03, () => openStarlink(i)); }
     }
     if (best && commit) best();
     return !!best;
@@ -609,6 +613,7 @@ function handlePick(ray) {
     if (hit.type === 'story') openStory(hit.id);
     else if (hit.type === 'iss') openIss();
     else if (hit.type === 'sat') openSat(hit.index);
+    else if (hit.type === 'starlink') openStarlink(hit.index);
     else if (hit.type === 'earth') openProbe(hit);
   }
 }
@@ -707,7 +712,7 @@ function closePanel(silent) {
     }
     if (app.prevLayer && app.prevLayer !== app.layer) setLayer(app.prevLayer);
   }
-  globe.setProbe(null); globe.setSatTrack(null); showcase.hide();
+  globe.setProbe(null); globe.setSatTrack(null); globe.markSwarm?.(-1); showcase.hide();
   app.view = null;
   setState('explore');
 }
@@ -778,10 +783,31 @@ function openSat(index) {
   audio.play(UI_SFX.next, 0.4);
   app.probe = { sat: s }; globe.setProbe(null);
   globe.setSatTrack(sats.track(s), s.group.color);
+  globe.markSwarm?.(-1);
   const fix = sats.locate(s);
-  showcase.show(fix?.altitude > 20000 ? 'geo' : s.group.id === 'weather' ? 'weather' : 'eo', s.group.color);
+  s.model ??= sats.modelFor(s, fix?.altitude ?? 0);
+  showcase.show(s.model.kind, s.group.color);
   hud.setMinimised(false); setState('probe'); app.metricsToken++;
   showSat();
+}
+/** One member of the Starlink swarm: same panel as any satellite, with its own facts, and a ring to follow it by. */
+function openStarlink(i) {
+  const s = app.starlink?.items[i];
+  if (!s || app.state === 'story') return;
+  audio.play(UI_SFX.next, 0.4);
+  app.probe = { sat: s }; globe.setProbe(null);
+  globe.setSatTrack(sats.track(s), '#7fe8ff'); globe.markSwarm(i);
+  s.model ??= sats.modelFor(s);
+  showcase.show(s.model.kind, '#7fe8ff');
+  hud.setMinimised(false); setState('probe'); app.metricsToken++;
+  showSat();
+}
+function starlinkText(s) {
+  const n = app.starlink?.total; const l = s.starlink;
+  const ord = (k) => `${k}${['th', 'st', 'nd', 'rd'][k % 100 > 10 && k % 100 < 14 ? 0 : Math.min(k % 10, 4) % 4]}`;
+  return `One of ${n ? `the ${n.toLocaleString('en-US')}` : 'thousands of'} Starlink satellites now in orbit, which relay internet between dishes on the ground. `
+    + (l.year ? `It was launched in ${l.year}, on the ${ord(l.launch)} orbital launch of that year. ` : '')
+    + `Each one circles the Earth about every ${Math.round(s.periodMin)} minutes and is steered back down to burn up at the end of its life. Catalogue number ${s.id}.`;
 }
 function showSat() {
   const s = app.probe.sat; const f = sats.locate(s);
@@ -795,8 +821,11 @@ function showSat() {
       { label: 'Over', value: `${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? 'N' : 'S'}`, unit: `${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? 'E' : 'W'}`, note: 'the line shows its next orbit' },
     ],
     meta: sats.usingSnapshot() ? 'Position computed from stored orbital elements (the live feed is unreachable), so it is approximate.' : '<b>LIVE</b> · computed from CelesTrak orbital elements',
-    text: s.note ?? (s.group.id === 'weather' ? 'One of the satellites that watch the atmosphere for weather forecasts and climate records.' : 'One of the satellites that image and measure the land, oceans and ice from orbit.'),
+    text: s.note ?? (s.starlink ? starlinkText(s) : s.group.id === 'weather' ? 'One of the satellites that watch the atmosphere for weather forecasts and climate records.' : 'One of the satellites that image and measure the land, oceans and ice from orbit.'),
   };
+  if (high) app.view.tiles[0].note += ' · drawn closer to the globe than it really is';
+  if (s.starlink) app.view.tiles[2].note = `orbit tilted ${s.inclination.toFixed(0)}° to the equator`;
+  if (s.model) app.view.meta += `<br>The 3D model shows the type of spacecraft, not this exact one: ${s.model.what}.`;
   hud.renderPanel(app.view); spatial?.markDirty();
 }
 function openIss() {
@@ -836,6 +865,6 @@ function showProbe(metrics) {
 }
 
 // debugging / automation hooks
-window.earthar = { app, stage, audio, get planets() { return planets; }, setStarlink, openIss, showcase, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
+window.earthar = { app, stage, audio, openStarlink, sats, get planets() { return planets; }, setStarlink, openIss, showcase, get spatial() { return spatial; }, openSat, get globe() { return globe; }, get surface() { return surface; }, enterSurface, leaveSurface, zoomBy, openStory, setLayer, setDiameter, begin, place, closePanel, dirFromLatLon, LAYERS, layerDate };
 
 boot().catch((e) => { console.error(e); hud.setBoot(1, 'Could not load the planet — please reload'); });

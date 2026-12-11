@@ -234,6 +234,17 @@ beacons. Five of the six dioramas are regenerated at higher fidelity (see above)
   lite profile). Orbits are recomputed every 20 seconds in small slices and the points glide between fixes
   (`loadStarlink` / `locateMany` in `src/data/satellites.js`, `setSwarm` in `src/scene/globe.js`). There is no stored
   fallback: if the feed is unreachable the chip says so.
+- **Touching a Starlink** (tap, ray or fingertip) opens the same panel as any satellite: live altitude, speed and
+  position, orbit tilt, launch year (read from its international designator) and catalogue number. A ring follows
+  the chosen one through the swarm and a line shows its next orbit (`openStarlink` in `src/main.js`,
+  `markSwarm` in `src/scene/globe.js`).
+- **Close-up models**: `modelFor` in `src/data/satellites.js` picks one of eight models by satellite name and
+  orbit (imaging, radar, ocean height, polar weather, geostationary, spinning drum, small satellite, Starlink).
+  They show the family of spacecraft, not the exact one, and the panel says so.
+- **Very high orbits are drawn closer than true scale** (`Globe.drawR`): up to 2,000 km altitude is to scale;
+  above that the drawn height grows logarithmically, so a geostationary satellite sits about 2.2 globe radii out
+  instead of 6.6 (which, around a 1.2 m globe, is four metres away across the room). The panel still gives the
+  true altitude.
 - **Planets** (`src/scene/space.js`): the Moon and the seven other planets circle the globe slowly, far enough out to
   pass around you. They are scenery, not to scale, with drawn textures; tap one for a short note. Hidden in stories.
 
