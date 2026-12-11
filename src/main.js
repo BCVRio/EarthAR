@@ -6,6 +6,7 @@ import { Stage, detectModes } from './ar/stage.js';
 import { Showcase } from './scene/showcase.js';
 import { Planets } from './scene/space.js';
 import { labelSprite } from './scene/globe.js';
+import { fxEvents } from './scene/fx.js';
 import { PROFILE as QUALITY } from './profile.js';
 import { Hud, clampDiameter } from './ui/hud.js';
 import { SpatialPanel } from './ui/spatialPanel.js';
@@ -139,6 +140,7 @@ async function boot() {
     if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
   stage.uiHit = (ray) => spatial.hits(ray);
   stage.on('sfx', (kind) => audio.tone(kind));
+  fxEvents.play = (name, volume) => { if (app.state === 'story') audio.play(`fx/${name}.mp3`, volume); }; // sounds tied to moments in a story's animation
   // every on-screen button answers with a sound; the few with a recorded sound of their own keep just that
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('button'); if (!b || b.disabled) return;

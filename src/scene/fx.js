@@ -167,13 +167,53 @@ function loadActor(name) {
   }
   return actorCache.get(name);
 }
-/** A group that fills itself with a clone of the actor once loaded; `fallback` shows until then. */
-function actor(name, size, fallback) {
+/** Sounds tied to moments in the animation (a tree coming down, thunder). main.js points `play` at the audio manager. */
+export const fxEvents = { play: null };
+const sound = (name, volume = 0.6) => fxEvents.play?.(name, volume);
+
+// The animal models have no skeleton, so their limbs are moved in the vertex shader instead. Every model is
+// normalised the same way (longest side spans -0.95..0.95; birds are widest across the wings on X, fish and
+// wolves are longest nose to tail on Z, up is Y), which lets one small formula per kind of animal work for all.
+const ANIM = {
+  // wings hinge near the body and the tips trail a little behind the stroke
+  wings: `float aw = max(0.0, abs(position.x) - 0.1);
+    float th = uAAmp * sin(uAT + uAPh - aw * 1.5) + 0.1;
+    transformed.x = sign(position.x) * (min(abs(position.x), 0.1) + aw * cos(th));
+    transformed.y += aw * sin(th);`,
+  // a wave travels down the body and is widest at the tail
+  fish: `float tail = smoothstep(0.35, -0.95, position.z);
+    transformed.x += sin(uAT + uAPh + position.z * 2.6) * uAAmp * (0.1 + tail);`,
+  // front and hind legs swing in turn, with a little flex along the back
+  legs: `float leg = smoothstep(-0.02, -0.3, position.y);
+    float gait = uAT + uAPh + (position.z > 0.0 ? 0.0 : 2.4);
+    transformed.z += sin(gait) * uAAmp * leg;
+    transformed.y += max(0.0, cos(gait)) * uAAmp * 0.45 * leg + sin(uAT + uAPh + position.z * 1.5) * uAAmp * 0.14 * (1.0 - leg);`,
+};
+function animate(obj, kind, ph) {
+  const u = { uAT: { value: 0 }, uAPh: { value: ph }, uAAmp: { value: 0 } };
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = o.material = o.material.clone();
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uAT, uAPh, uAAmp;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${ANIM[kind]}`);
+    };
+    m.customProgramCacheKey = () => `anim-${kind}`;
+  });
+  return u;
+}
+/**
+ * A group that fills itself with a clone of the actor once loaded; `fallback` shows until then.
+ * `anim` ('wings' | 'fish' | 'legs') makes it move its body; the caller drives g.userData.anim each frame.
+ */
+function actor(name, size, fallback, anim = null, ph = 0) {
   const g = new THREE.Group();
   if (fallback) g.add(fallback);
-  if (!PROFILE.lite) loadActor(name).then((src) => { if (!src) return; const c = src.clone(true); c.scale.multiplyScalar(size); if (fallback) fallback.visible = false; g.add(c); });
+  if (!PROFILE.lite) loadActor(name).then((src) => { if (!src) return; const c = src.clone(true); c.scale.multiplyScalar(size); if (anim) g.userData.anim = animate(c, anim, ph); if (fallback) fallback.visible = false; g.add(c); });
   return g;
 }
+/** Drive an actor's body motion: `t` is its own clock (time x beats per second x 2 pi), `amp` the size of the stroke. */
+const pose = (g, t, amp) => { const a = g.userData.anim; if (a) { a.uAT.value = t; a.uAAmp.value = amp; } };
 
 /** Patch a model's materials with small shader hooks. Returns the shared uniforms. */
 function hookMaterials(model, { sway = 0, bleach = false }) {
@@ -226,7 +266,7 @@ export function attachFx(id, holder, model) {
     add(particles({ count: 110, mode: 1, color: '#bfefff', size: 0.012, speed: 0.16, top: 1.0, area: 0.8, sway: 0.012, opacity: 0.7, additive: true }));
     shared = hookMaterials(model, { sway: 0.006, bleach: true });
     ['clownfish', 'bluetang', 'yellowtang', 'clownfish', 'yellowtang', 'bluetang'].forEach((name, i) => {
-      swimmers.push({ m: add(actor(name, 0.085 + (i % 3) * 0.012)), r: 0.36 + (i % 3) * 0.07, h: 0.16 + i * 0.075, w: (i % 2 ? -1 : 1) * (0.42 + i * 0.05), ph: i * 1.7 });
+      swimmers.push({ m: add(actor(name, 0.085 + (i % 3) * 0.012, null, 'fish', i * 1.7)), r: 0.36 + (i % 3) * 0.07, h: 0.16 + i * 0.075, w: (i % 2 ? -1 : 1) * (0.42 + i * 0.05), ph: i * 1.7 });
     });
     // a slow bleaching wave: colour drains to bone white, holds, then recovers
     motion = (t) => { const c = (t % 24) / 24; shared.uBleach.value = THREE.MathUtils.smoothstep(c, 0.35, 0.6) * (1 - THREE.MathUtils.smoothstep(c, 0.7, 0.92)) * 0.78; };
@@ -235,13 +275,40 @@ export function attachFx(id, holder, model) {
     add(particles({ count: 80, mode: 1, color: '#9a9a96', size: 0.05, speed: 0.07, top: 0.9, area: 0.22, sway: 0.03, opacity: 0.42, origin: [0.22, 0.03, 0.28] }));
     add(particles({ count: 26, mode: 1, color: '#ff9a3a', size: 0.012, speed: 0.3, top: 0.22, area: 0.12, sway: 0.02, additive: true, origin: [0.22, 0.03, 0.28] }));
     shared = hookMaterials(model, { sway: 0.012 });
-    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('macaw', 0.14, bird('#c8322b', 0.05))), r: 0.42 + i * 0.07, h: 0.8 + i * 0.06, w: 0.55 - i * 0.07, ph: i * 2.1 });
+    const felled = [[-0.24, 0.0, 0.45], [-0.05, 0.05, -0.15], [0.1, -0.02, 0.2]].map(([x, z, lean], i) => {
+      const root = new THREE.Group(); root.position.set(x, 0.03, z); root.rotation.y = lean; add(root);
+      const stump = actor('stump', 0.07); stump.position.y = 0.02; stump.visible = false; root.add(stump);
+      const hinge = new THREE.Group(); root.add(hinge);
+      const tree = actor('tree', 0.36 + i * 0.03); tree.position.y = (0.36 + i * 0.03) * 0.5; hinge.add(tree);
+      return { root, hinge, stump, at: 0.1 + i * 0.25, down: false };
+    });
+    const puff = add(particles({ count: 70, mode: 1, color: '#b9a182', size: 0.06, speed: 0.12, top: 0.3, area: 0.3, sway: 0.04, opacity: 0 }));
+    let scare = 0;
+    tick.push((dt) => {
+      // one tree after another: the saw bites, the trunk leans, it comes down in a cloud of dust, the birds scatter
+      const c = loop(48); const reset = c > 0.94; let dust = 0; scare = Math.max(0, scare - dt / 5);
+      for (const f of felled) {
+        const k = (c - f.at) / 0.045; // 0 as it starts to go, 1 as it lands
+        if (k > -1.6 && k < 0 && !f.sawing) { f.sawing = true; sound('chainsaw', 0.35); }
+        if (k >= 0 && !f.down && !reset) { f.down = true; sound('treefall', 0.7); scare = 1; }
+        if (reset) { f.down = false; f.sawing = false; }
+        const fall = reset ? 0 : THREE.MathUtils.clamp(k, 0, 1); const shiver = k > -1.6 && k < 0 ? Math.sin(time * 40) * 0.012 : 0;
+        f.hinge.rotation.x = fall * fall * (Math.PI / 2 - 0.06) + shiver + (k > 1 && k < 1.5 ? Math.sin((k - 1) * Math.PI * 2) * 0.03 * (1.5 - k) : 0);
+        const gone = reset ? 0 : ramp(k, 3.5, 5); // hauled away
+        f.hinge.scale.setScalar(Math.max(0.0001, (1 - gone) * (reset ? ramp(c, 0.94, 1) : 1)));
+        f.stump.visible = fall >= 1 && !reset;
+        if (k > 0.85 && k < 2.2) { dust = Math.max(dust, 1 - Math.abs(k - 1.3) / 0.9); puff.material.uniforms.uOrigin.value.set(f.root.position.x + Math.sin(f.root.rotation.y) * 0.25, 0.03, f.root.position.z + Math.cos(f.root.rotation.y) * 0.25); }
+      }
+      puff.material.uniforms.uOpacity.value = 0.5 * dust;
+      for (const b of birds) { b.hurry = 1 + scare * 1.4; b.lift = scare * 0.12; }
+    });
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('macaw', 0.14, bird('#c8322b', 0.05), 'wings', i * 2.1)), r: 0.42 + i * 0.07, h: 0.8 + i * 0.06, w: 0.55 - i * 0.07, ph: i * 2.1, beat: 3.2, stroke: 0.6, glide: 0.25 });
   } else if (id === 'desert') {
     add(particles({ count: 200, mode: 2, color: '#e3c690', size: 0.012, speed: 0.1, top: 0.35, area: 1.4, sway: 0.02, opacity: 0.6 }));
-    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('vulture', 0.2, bird('#2b2420', 0.075))), r: 0.34 + i * 0.1, h: 0.95 + i * 0.07, w: 0.32 - i * 0.05, ph: i * 2.3 });
+    for (let i = 0; i < 3; i++) birds.push({ beat: 1.1, stroke: 0.4, glide: 0.85, m: add(actor('vulture', 0.2, bird('#2b2420', 0.075), 'wings', i * 2.3)), r: 0.34 + i * 0.1, h: 0.95 + i * 0.07, w: 0.32 - i * 0.05, ph: i * 2.3 });
   } else if (id === 'trash') {
     add(particles({ count: 60, mode: 2, color: '#e9f4f4', size: 0.014, speed: 0.04, top: 0.02, area: 1.5, sway: 0.004, opacity: 0.8 }));
-    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.16, bird('#f4f4f0', 0.07))), r: 0.4 + i * 0.09, h: 0.7 + i * 0.08, w: 0.6 - i * 0.08, ph: i * 1.9 });
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.16, bird('#f4f4f0', 0.07), 'wings', i * 1.9)), r: 0.4 + i * 0.09, h: 0.7 + i * 0.08, w: 0.6 - i * 0.08, ph: i * 1.9 });
     motion = (t) => { model.position.y = model.userData.baseY + Math.sin(t * 1.3) * 0.01; model.rotation.z = Math.sin(t * 0.9) * 0.03; model.rotation.x = Math.cos(t * 0.7) * 0.025; };
   }
 
@@ -251,7 +318,7 @@ export function attachFx(id, holder, model) {
     add(particles({ count: 60, mode: 0, color: '#d8d4cf', size: 0.008, speed: 0.05, top: 0.8, area: 1.2, sway: 0.04, opacity: 0.6 })); // drifting ash
   } else if (id === 'sealevel') {
     add(particles({ count: 70, mode: 2, color: '#ffffff', size: 0.012, speed: 0.05, top: 0.015, area: 1.5, sway: 0.004, opacity: 0.75 })); // foam on the swell
-    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.13, bird('#f4f4f0', 0.06))), r: 0.42 + i * 0.1, h: 0.6 + i * 0.08, w: 0.5 - i * 0.1, ph: i * 2.4 });
+    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.13, bird('#f4f4f0', 0.06), 'wings', i * 2.4)), r: 0.42 + i * 0.1, h: 0.6 + i * 0.08, w: 0.5 - i * 0.1, ph: i * 2.4 });
     motion = (t) => { model.position.y = model.userData.baseY + Math.sin(t * 0.8) * 0.004; };
   } else if (id === 'air') {
     // three chimney stacks at the back of the block, plus pale steam from the cooling tower
@@ -277,6 +344,7 @@ export function attachFx(id, holder, model) {
       const summer = ramp(c, 0.1, 0.5) * (1 - ramp(c, 0.8, 0.98));
       melt.material.uniforms.uOpacity.value = 0.2 + 0.7 * summer;
       calve.material.uniforms.uOpacity.value = ramp(c, 0.35, 0.5) * (1 - ramp(c, 0.7, 0.85));
+      if (c > 0.4 && c < 0.45 && time - (calve.userData.at ?? -99) > 20) { calve.userData.at = time; sound('calving', 0.6); }
       mist.material.uniforms.uOpacity.value = 0.08 + 0.2 * summer;
       lake.position.y = 0.004 + 0.012 * summer; lake.scale.setScalar(0.09 + 0.07 * summer);
     });
@@ -284,7 +352,7 @@ export function attachFx(id, holder, model) {
     const sea = add(water('#3f8fb0', 0.82)); sea.scale.setScalar(0.62);
     const dust = add(particles({ count: 260, mode: 2, color: '#e6d3a8', size: 0.022, speed: 0.16, top: 0.4, area: 1.6, sway: 0.03, opacity: 0 }));
     const salt = add(particles({ count: 70, mode: 1, color: '#fbf6e6', size: 0.03, speed: 0.08, top: 0.5, area: 0.9, sway: 0.05, opacity: 0 }));
-    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.12, bird('#f4f4f0', 0.06))), r: 0.4 + i * 0.1, h: 0.55 + i * 0.07, w: 0.5 - i * 0.1, ph: i * 2.4, fade: true });
+    for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.12, bird('#f4f4f0', 0.06), 'wings', i * 2.4)), r: 0.4 + i * 0.1, h: 0.55 + i * 0.07, w: 0.5 - i * 0.1, ph: i * 2.4, fade: true });
     tick.push(() => {
       const c = loop(38);
       // a living sea; the water drains away; the dust storms come; then, slowly, water returns
@@ -312,8 +380,8 @@ export function attachFx(id, holder, model) {
   } else if (id === 'fish') {
     const sea = add(water('#1b4a66', 0.38)); sea.scale.setScalar(0.95); sea.position.y = 0.012;
     const boat = add(actor('trawler', 0.36)); const shoal = [];
-    for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.5 + (i % 4) * 0.05, h: 0.03, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
-    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.2 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
+    for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01, null, 'fish', i * 0.9)), r: 0.5 + (i % 4) * 0.05, h: 0.03, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05), 'wings', i * 2.1)), r: 0.1 + i * 0.03, h: 0.2 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
     const wake = add(particles({ count: 60, mode: 3, color: '#ffffff', size: 0.012, speed: 0.6, top: 0.01, area: 0.05, sway: 0.01, opacity: 0.7 }));
     tick.push(() => {
       const c = loop(42); const a = time * 0.32;
@@ -325,7 +393,7 @@ export function attachFx(id, holder, model) {
       shoal.forEach((f, i) => {
         const fa = time * f.w * 0.5 + f.ph; const alive = ramp(left * shoal.length, i, i + 1);
         f.m.position.set(Math.cos(fa) * f.r, f.h + Math.sin(fa * 2.0 + i) * 0.01, Math.sin(fa) * f.r);
-        f.m.rotation.set(0, -fa + Math.sin(time * 9 + i) * 0.2, 0);
+        f.m.rotation.set(0, -fa, 0); pose(f.m, time * 9, 0.16);
         f.m.scale.setScalar(Math.max(0.0001, alive));
       });
     });
@@ -346,6 +414,7 @@ export function attachFx(id, holder, model) {
       const flood = ramp(c, 0.42, 0.62) * (1 - ramp(c, 0.8, 0.98));
       surge.position.y = -0.01 + 0.07 * flood; surge.material.uniforms.uOpacity.value = 0.8 * ramp(flood, 0.02, 0.2);
       flash.intensity = power > 0.6 && Math.sin(time * 37) * Math.sin(time * 13.7) > 0.86 ? 6 : 0;
+      if (flash.intensity && time - (flash.userData.at ?? -99) > 9) { flash.userData.at = time; sound('thunder', 0.55); }
     });
   } else if (id === 'rivers') {
     const lake = add(water('#2f7f9e', 0.86)); lake.scale.setScalar(0.34); lake.position.z = -0.2;
@@ -396,7 +465,7 @@ export function attachFx(id, holder, model) {
     });
   } else if (id === 'wolves') {
     const pack = [];
-    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.16 - i * 0.008)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
+    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.16 - i * 0.008, null, 'legs', i * 1.3)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
     const river = add(particles({ count: 150, mode: 2, color: '#d9f1fa', size: 0.012, speed: 0.2, top: 0.012, area: 0.9, sway: 0.008, opacity: 0.8, origin: [0, 0.02, 0.12] }));
     const willows = [];
     for (let i = 0; i < 26; i++) { const x = -0.45 + (i / 26) * 0.9; const t = add(sapling(0.08 + (i % 4) * 0.012, '#7fae4a')); t.position.set(x, 0.004, 0.2 + ((i % 3) - 1) * 0.045 + Math.sin(x * 6) * 0.03); willows.push({ m: t, at: 0.22 + (i % 7) * 0.05 }); }
@@ -408,8 +477,9 @@ export function attachFx(id, holder, model) {
       pack.forEach((w) => {
         const a = time * 0.42 - w.lag; const rx = 0.42 + w.side, rz = 0.3 + w.side;
         w.m.position.set(Math.cos(a) * rx, 0.012 + Math.abs(Math.sin(time * 7 - w.lag * 9)) * 0.012, Math.sin(a) * rz);
-        w.m.rotation.set(Math.sin(time * 7 - w.lag * 9) * 0.14, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), 0);
+        w.m.rotation.set(Math.sin(time * 7 - w.lag * 9) * 0.14, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), 0); pose(w.m, time * 7 - w.lag * 9, 0.13);
       });
+      if (c > 0.05 && c < 0.1 && time - (river.userData.at ?? -99) > 20) { river.userData.at = time; sound('howl', 0.45); }
       const reset = 1 - ramp(c, 0.94, 1.0);
       for (const t of willows) t.m.scale.setScalar(Math.max(0.0001, ramp(c, t.at, t.at + 0.16) * reset));
       for (const b of birds) b.m.visible = c > 0.62 && c < 0.94;
@@ -428,8 +498,9 @@ export function attachFx(id, holder, model) {
   }
 
   return {
+    seek(t) { time = t; }, // jump the story's clock (used when checking a sequence)
     update(dt, viewH) {
-      for (const fn of tick) fn();
+      for (const fn of tick) fn(dt);
       for (const p of parts) if (p.userData?.isWater) p.material.uniforms.uTime.value = time;
       for (const sp of spinners) sp.userData.rotor.rotation.z = -(time * 1.6 + sp.userData.ph);
       time += dt;
@@ -441,9 +512,13 @@ export function attachFx(id, holder, model) {
         b.m.position.set(Math.cos(a) * b.r, b.h + Math.sin(a * 0.7) * 0.03, Math.sin(a) * b.r);
         if (b.around) b.m.position.add(b.around.position);  // circling something that is itself moving
         if (b.flutter) b.m.position.y += Math.sin(time * 6 + b.ph) * 0.02;
+        if (b.lift) b.m.position.y += b.lift;
         b.m.rotation.set(0, -a, 0);                 // models face +Z: point along the direction of travel
         b.m.rotateZ(-0.3);                          // bank into the turn
         b.m.rotateX(Math.sin(time * 0.9 + b.ph) * 0.06);
+        // a few strong beats, then a glide (`glide` is the share of the time spent gliding)
+        const beating = 1 - ramp(Math.sin(time * 0.45 + b.ph * 1.7) * 0.5 + 0.5, 1 - (b.glide ?? 0.55) - 0.12, 1 - (b.glide ?? 0.55) + 0.12);
+        pose(b.m, time * (b.beat ?? 2.2) * Math.PI * 2 * (b.hurry ?? 1), (b.stroke ?? 0.5) * (0.12 + 0.88 * Math.max(beating, (b.hurry ?? 1) > 1 ? 1 : 0)));
         const proc = b.m.children[0];
         if (proc?.userData.l && proc.visible) { const flap = Math.sin(time * (b.flutter ? 16 : 5) + b.ph) * (b.flutter ? 0.9 : 0.55); proc.userData.l.rotation.z = flap; proc.userData.r.rotation.z = flap; proc.rotation.y = Math.PI; }
       }
@@ -451,7 +526,7 @@ export function attachFx(id, holder, model) {
         const a = time * f.w + f.ph; const dir = Math.sign(f.w);
         f.m.position.set(Math.cos(a) * f.r, f.h + Math.sin(a * 1.3 + f.ph) * 0.05, Math.sin(a) * f.r);
         // heading along the circle, plus a quick tail-wag yaw and a little roll
-        f.m.rotation.set(0, -a + (dir < 0 ? Math.PI : 0) + Math.sin(time * 9 + f.ph) * 0.2, Math.sin(time * 4.5 + f.ph) * 0.08);
+        f.m.rotation.set(0, -a + (dir < 0 ? Math.PI : 0), Math.sin(time * 4.5 + f.ph) * 0.08); pose(f.m, time * 8, 0.14);
       }
     },
   };
