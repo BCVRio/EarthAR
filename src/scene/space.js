@@ -14,26 +14,40 @@ export const BODIES = [
   { id: 'neptune', name: 'Neptune', a: '#4f74e0', b: '#2f4bb0', d: 0.19, bands: 3, text: 'The most distant planet, 30 times farther from the Sun than Earth. Its winds are the fastest in the solar system, over 2,000 km/h.' },
 ];
 
+const MAPPED = new Set(['venus', 'mars', 'jupiter', 'saturn', 'neptune']); // maps from NASA's 3D Resources collection, in public/assets/planets
 function rnd(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
+/** Drawn stand-ins: used for bodies with no photographic map (the Moon, Mercury, Uranus) and while a real map loads. */
 function texture(b, k) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'); const r = rnd(97 + k * 131);
+  const W = 1024, H = 512, S = 4;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); const r = rnd(97 + k * 131);
   const A = new THREE.Color(b.a), B = new THREE.Color(b.b), t = new THREE.Color();
   if (b.bands) {
     // cloud bands, with a little turbulence along each edge
-    for (let y = 0; y < 128; y++) {
-      const u = y / 128; const w = 0.5 + 0.5 * Math.sin(u * Math.PI * b.bands * 2 + Math.sin(u * 23) * 0.6);
-      g.fillStyle = `#${t.copy(A).lerp(B, w * 0.85 + r() * 0.1).getHexString()}`; g.fillRect(0, y, 256, 1);
+    for (let y = 0; y < H; y++) {
+      const u = y / H; const w = 0.5 + 0.5 * Math.sin(u * Math.PI * b.bands * 2 + Math.sin(u * 23) * 0.6);
+      g.fillStyle = `#${t.copy(A).lerp(B, w * 0.85 + r() * 0.06).getHexString()}`; g.fillRect(0, y, W, 1);
     }
-    for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(255,255,255,${0.02 + r() * 0.05})`; g.beginPath(); g.ellipse(r() * 256, r() * 128, 6 + r() * 22, 1 + r() * 2.5, 0, 0, 7); g.fill(); }
-    if (b.id === 'jupiter') { g.fillStyle = 'rgba(190,84,52,0.85)'; g.beginPath(); g.ellipse(170, 82, 15, 8, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(255,255,255,${0.015 + r() * 0.04})`; g.beginPath(); g.ellipse(r() * W, r() * H, (6 + r() * 22) * S, (1 + r() * 2.5) * S * 0.6, 0, 0, 7); g.fill(); }
+    if (b.id === 'jupiter') { g.fillStyle = 'rgba(190,84,52,0.85)'; g.beginPath(); g.ellipse(170 * S, 82 * S, 15 * S, 8 * S, 0, 0, 7); g.fill(); }
   } else {
-    g.fillStyle = b.a; g.fillRect(0, 0, 256, 128);
-    // blotches and craters
-    for (let i = 0; i < 160; i++) { const s = 2 + r() * 14; g.fillStyle = `#${t.copy(A).lerp(B, r()).getHexString()}`; g.globalAlpha = 0.25 + r() * 0.4; g.beginPath(); g.ellipse(r() * 256, r() * 128, s * 1.6, s, r() * 3, 0, 7); g.fill(); }
+    g.fillStyle = b.a; g.fillRect(0, 0, W, H);
+    // an oval on the map that comes out round on the sphere: wider the nearer it is to a pole
+    const oval = (x, y, rad) => { const wide = rad / Math.max(0.2, Math.cos((y / H - 0.5) * Math.PI)); for (const dx of [-W, 0, W]) { g.beginPath(); g.ellipse(x + dx, y, wide, rad, 0, 0, 7); g.fill(); } };
+    // broad darker plains (the Moon's seas), then mottling
+    for (let i = 0; i < (b.id === 'moon' ? 16 : 8); i++) { g.globalAlpha = 0.16 + r() * 0.2; g.fillStyle = b.b; oval(r() * W, H * (0.2 + r() * 0.6), 30 + r() * 80); }
+    for (let i = 0; i < 700; i++) { g.fillStyle = `#${t.copy(A).lerp(B, r()).getHexString()}`; g.globalAlpha = 0.08 + r() * 0.16; oval(r() * W, r() * H, 4 + r() * 26); }
+    // craters: a shadowed bowl, a bright rim, and now and then pale rays
+    for (let i = 0; i < 520; i++) {
+      const x = r() * W, y = H * (0.04 + r() * 0.92), rad = 1.5 + r() * r() * r() * 30;
+      g.globalAlpha = 0.5; g.fillStyle = `#${t.copy(A).lerp(B, 0.2).multiplyScalar(1.22).getHexString()}`; oval(x, y, rad * 1.18);
+      g.globalAlpha = 0.6; g.fillStyle = `#${t.copy(B).multiplyScalar(0.72).getHexString()}`; oval(x + rad * 0.12, y + rad * 0.12, rad * 0.92);
+      g.globalAlpha = 0.45; g.fillStyle = `#${t.copy(A).lerp(B, 0.55).getHexString()}`; oval(x - rad * 0.1, y - rad * 0.1, rad * 0.7);
+      if (rad > 14 && r() > 0.6) { g.globalAlpha = 0.1; g.fillStyle = '#ffffff'; oval(x, y, rad * 3.2); }
+    }
     g.globalAlpha = 1;
-    if (b.id === 'mars') { g.fillStyle = 'rgba(245,240,235,0.9)'; g.fillRect(0, 0, 256, 5); g.fillRect(0, 124, 256, 4); }
+    if (b.id === 'mars') { g.fillStyle = 'rgba(245,240,235,0.9)'; g.fillRect(0, 0, W, 5 * S); g.fillRect(0, H - 4 * S, W, 4 * S); }
   }
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
 }
 function ringTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 4; const g = c.getContext('2d'); const r = rnd(5);
@@ -48,7 +62,9 @@ export class Planets {
     this.shown = 0; this.target = 0; this.time = 40; this.items = [];
     BODIES.forEach((b, k) => {
       const holder = new THREE.Group();
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, lite ? 20 : 40, lite ? 12 : 24), new THREE.MeshStandardMaterial({ map: texture(b, k), roughness: 0.9, metalness: 0, emissive: new THREE.Color(b.b), emissiveIntensity: 0.25 }));
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, lite ? 20 : 64, lite ? 12 : 32), new THREE.MeshStandardMaterial({ map: texture(b, k), roughness: 0.9, metalness: 0, emissive: new THREE.Color(b.b), emissiveIntensity: 0.25 }));
+      // a real map where NASA publishes one (public domain); the drawn texture stays if it cannot be fetched
+      if (MAPPED.has(b.id) && !lite) new THREE.TextureLoader().load(`assets/planets/${b.id}.jpg`, (tex) => { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; mesh.material.map.dispose(); mesh.material.map = tex; mesh.material.emissive.set('#000000'); mesh.material.emissiveMap = null; mesh.material.needsUpdate = true; });
       mesh.userData.body = b; holder.add(mesh);
       if (b.rings) {
         const geo = new THREE.RingGeometry(0.62, 1.15, 72, 1); const uv = geo.attributes.uv, p = geo.attributes.position;
