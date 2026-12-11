@@ -136,7 +136,7 @@ async function boot() {
   // grip (controllers) or pinch (hands): turn and resize the globe; down at a place, look around it and zoom
   stage.on('grabrotate', (dx, dy) => { if (app.flying) return; if (app.surface) orbitSurface(dx, stage.headset ? 0 : dy * 0.8); // in a headset the map only turns: it can never tip over or flip
     else globe.rotateBy(dx, dy, stage.viewCamera); });
-  stage.on('grabscale', (f) => { if (app.flying) return; if (stage.headset && !app.surface && app.state !== 'placing') return; // in a headset the size is set while placing, then locked
+  stage.on('grabscale', (f) => { if (app.flying) return; if (stage.headset && !app.surface) return; // in a headset, hands never resize the globe: its size is only changed from the menu
     if (app.surface) zoomBy(f); else setDiameter(globe.radius * 2 * f); });
   stage.uiHit = (ray) => spatial.hits(ray);
   stage.on('sfx', (kind) => audio.tone(kind));

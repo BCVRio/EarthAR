@@ -255,10 +255,10 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
 
 - Point at the menu and pinch thumb and finger (or pull the trigger) to select. A dot shows where you are pointing.
 - Pinch and drag in the air to turn the globe; in a story the same gesture looks around the scene.
-- Pinch with both hands and pull apart or together to resize the globe (zoom, in a story); swing them round to turn it.
+- Hands never resize the globe: its size is changed only with the Smaller / Bigger buttons on the menu (Globe tab, or while placing). In a story, pinching with both hands still zooms the map. Pinch with both hands and swing them round to turn the globe.
 - Controllers work too: grip to turn, grip with both to resize.
 - Run a hand across the globe to spin it (it coasts when you let go). Touch a story marker with a fingertip to open it.
-- Put both hands on the globe, or pinch with both, to carry it. The small bar under the globe is a handle: pinch or
+- One hand or both on the globe turn it like a ball; the blue hands stop at its surface rather than passing inside. Pinch with both hands to carry it. The small bar under the globe is a handle: pinch or
   trigger it and drag to move the globe anywhere.
 - The globe starts 1.2 m across, within arm's reach and just below eye level. Once it is placed the menu stays put to
   your right (it no longer follows your head) and is kept clear of the globe.

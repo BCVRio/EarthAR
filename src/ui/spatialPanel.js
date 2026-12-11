@@ -185,7 +185,7 @@ export class SpatialPanel {
     g.fillStyle = '#e9f8ff'; g.font = `600 46px ${DISPLAY}`; g.fillText(v.title, PAD, 122, W - PAD * 2);
     const body = (text) => { g.font = '30px system-ui'; g.fillStyle = '#c6dfea'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; this.wrap(text, PAD, 210, W - PAD * 2, 42, 6); };
     if (this.state === 'placing') {
-      body(this.note || 'Set up your globe. Drag the bar underneath it (or hold it with both hands) to move it. Pinch with both hands and pull apart to resize it, or use the buttons. Lock it when you are happy.');
+      body(this.note || 'Set up your globe. Drag the bar underneath it to move it, and use the buttons below to make it bigger or smaller. Lock it when you are happy.');
       const d = this.globe.radius * 2; const bw = (W - PAD * 2 - 2 * 14) / 3;
       this.label(`Globe size · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across`, PAD, 470);
       this.btn(PAD, 488, bw, 100, 'Smaller', () => this.a.scale(1 / 1.25));
@@ -210,8 +210,10 @@ export class SpatialPanel {
         this.btn(PAD + 2 * (sw + 14), end + 16, sw, 90, `Planets: ${app?.planetsOn ? 'on' : 'off'}`, () => this.a.planets(), { on: !!app?.planetsOn, color: '#ffd27a', small: true, sfx: app?.planetsOn ? 'off' : 'on' });
       } else {
         const d = this.globe.radius * 2; const bw = (W - PAD * 2 - 2 * 14) / 3;
-        this.label(`Globe · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across · locked`, PAD, top + 22);
-        this.btn(PAD, top + 40, bw * 2 + 14, 100, 'Re-place / resize globe', () => this.a.reset());
+        this.label(`Globe · ${d < 10 ? d.toFixed(1) : Math.round(d)} m across`, PAD, top + 22);
+        this.btn(PAD, top + 40, bw, 100, 'Smaller', () => this.a.scale(1 / 1.25), { sfx: 'zoom' });
+        this.btn(PAD + bw + 14, top + 40, bw, 100, 'Bigger', () => this.a.scale(1.25), { sfx: 'zoom' });
+        this.btn(PAD + 2 * (bw + 14), top + 40, bw, 100, 'Move globe', () => this.a.reset(), { small: true });
         this.label('Session', PAD, top + 378);
         this.btn(PAD, top + 396, bw, 100, `Sound: ${this.a.muted() ? 'off' : 'on'}`, () => this.a.sound(this.a.muted()), { small: true });
         this.btn(PAD + bw + 14, top + 396, bw, 100, 'Exit', () => this.a.exit(), { small: true });

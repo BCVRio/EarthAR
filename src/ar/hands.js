@@ -1,6 +1,6 @@
 // Hand tracking for headsets and glasses: smooth see-through blue hands (an outline until the mesh loads),
 // plus pinch gestures. One pinch dragged through the air turns the globe; a pinch with each
-// hand, pulled apart or together, resizes it, and swinging them round turns it.
+// hand carries it, and swinging them round turns it. Hands never resize it: that is the menu's job.
 // A quick pinch without moving is left alone: that is the system's "select".
 import * as THREE from 'three';
 import { XRHandMeshModel } from 'three/addons/webxr/XRHandMeshModel.js';
@@ -94,7 +94,7 @@ export class Hands {
       });
       this.hands.push({ hand, mat, skin, bones, caps, touchDir: null, tip: new THREE.Vector3(), pinching: false, dragging: false, start: new THREE.Vector3(), last: new THREE.Vector3(), at: new THREE.Vector3(), tracked: false });
     }
-    this._twoDist = null; this._twoYaw = null; this._twoMid = null; this._holdMid = null;
+    this._twoDist = null; this._twoYaw = null; this._twoMid = null;
     this.fling = { axis: new THREE.Vector3(0, 1, 0), rate: 0 }; // spin left over after a hand sweeps off the globe
     this.pokeAt = 0;
   }
@@ -144,13 +144,13 @@ export class Hands {
 
     const drag = this.hands.filter((h) => h.tracked && h.pinching && !h.blocked);
     if (drag.length === 2) {
-      // both hands: pull apart / together to resize, swing round to turn
+      // both hands pinching: carry it, and swing round to turn
       for (const h of drag) { h.dragging = true; h.wasDrag = true; }
       const v = drag[1].at.clone().sub(drag[0].at); const dist = v.length(); const yaw = Math.atan2(v.x, v.z);
       const mid = drag[0].at.clone().add(drag[1].at).multiplyScalar(0.5);
       if (this._twoDist) {
         const step = mid.clone().sub(this._twoMid); if (step.length() < 0.1) this.on.move?.(step); // carried along with the hands (a tracking glitch never throws it)
-        this.on.scale?.(THREE.MathUtils.clamp(dist / this._twoDist, 0.9, 1.1));
+        // (no resizing by hand: the globe's size is only changed from the menu)
         let dy = yaw - this._twoYaw; if (dy > Math.PI) dy -= 2 * Math.PI; else if (dy < -Math.PI) dy += 2 * Math.PI;
         if (Math.abs(dy) < 0.3) this.on.rotate?.(dy, 0);
       }
@@ -168,7 +168,7 @@ export class Hands {
     this._touch(dt, drag.length > 0);
   }
 
-  /** Bare-hand contact with the globe: a hand run across it spins it, two hands on it carry it, a fingertip on a marker opens it. */
+  /** Bare-hand contact with the globe: a hand (or both) run across it spins it, a fingertip on a marker opens it, and the drawn hands stop at its surface. */
   _touch(dt, pinchBusy) {
     const sphere = this.on.sphere?.(); const g = pinchBusy ? null : sphere; // a pinch-drag pauses touch-spin, but never the other hand's fingertip
     const a = new THREE.Vector3(); const touching = [];
@@ -186,30 +186,35 @@ export class Hands {
       if (joint !== h.touchJoint) { h.touchJoint = joint; h.touchDir = null; } // contact moved to another finger: start again rather than jump
       h.newDir = dir; if (dir) touching.push(h);
     }
-    if (touching.length === 2) {
-      // both hands on it: hold and carry, without spinning
-      const mid = this.hands[0].tip.clone().add(this.hands[1].tip).multiplyScalar(0.5);
-      if (this._holdMid) this.on.move?.(mid.clone().sub(this._holdMid));
-      this._holdMid = mid; this.fling.rate = 0;
-      for (const h of this.hands) h.touchDir = null;
-    } else {
-      this._holdMid = null;
-      const h = touching[0];
-      if (h && h.touchDir && h.newDir) {
-        const q = new THREE.Quaternion().setFromUnitVectors(h.touchDir, h.newDir);
-        const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
-        if (ang > 1e-5 && ang < 0.6) {
-          q.slerp(new THREE.Quaternion(), 0.3); // a little heavier than the hand, so it feels like a weighty object
-          this.on.spin?.(q);
-          this.fling.axis.set(q.x, q.y, q.z).normalize(); if (q.w < 0) this.fling.axis.negate();
-          this.fling.rate = Math.min(1.4, this.fling.rate * 0.7 + (ang / dt) * 0.15);
-        }
-      } else if (!h && this.fling.rate > 0.02) {
-        // let go: it keeps turning and eases to rest
-        this.on.spin?.(new THREE.Quaternion().setFromAxisAngle(this.fling.axis, this.fling.rate * dt));
-        this.fling.rate *= Math.exp(-dt * 3);
-      } else if (h) this.fling.rate = 0;
-      for (const x of this.hands) x.touchDir = x.newDir;
+    // one hand or both: every hand on the globe turns it, like a ball held in the hands. (Moving it is the grab bar's job.)
+    let turned = false;
+    for (const h of touching) {
+      if (!h.touchDir) continue;
+      const q = new THREE.Quaternion().setFromUnitVectors(h.touchDir, h.newDir);
+      const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+      if (ang > 1e-5 && ang < 0.6) {
+        q.slerp(new THREE.Quaternion(), 1 - 0.7 / touching.length); // a little heavier than the hand, so it feels like a weighty object; two hands share the work
+        this.on.spin?.(q); turned = true;
+        this.fling.axis.set(q.x, q.y, q.z).normalize(); if (q.w < 0) this.fling.axis.negate();
+        this.fling.rate = Math.min(1.4, this.fling.rate * 0.7 + (ang / dt) * 0.15 / touching.length);
+      }
+    }
+    if (!touching.length && this.fling.rate > 0.02) {
+      // let go: it keeps turning and eases to rest
+      this.on.spin?.(new THREE.Quaternion().setFromAxisAngle(this.fling.axis, this.fling.rate * dt));
+      this.fling.rate *= Math.exp(-dt * 3);
+    } else if (touching.length && !turned) this.fling.rate *= Math.exp(-dt * 12); // a still hand holds it
+    for (const x of this.hands) x.touchDir = x.newDir;
+    // the globe is solid to the drawn hands: where a real hand reaches inside, its blue hand stays on the surface
+    for (const h of this.hands) {
+      if (!h.holder) continue;
+      let deep = 0; const out = new THREE.Vector3();
+      if (sphere && h.tracked) for (const name in h.hand.joints) {
+        h.hand.joints[name].getWorldPosition(a); const d = sphere.r - a.distanceTo(sphere.c);
+        if (d > deep) { deep = d; out.copy(a).sub(sphere.c).normalize(); }
+      }
+      h.push = (h.push ?? new THREE.Vector3()).lerp(out.multiplyScalar(deep), Math.min(1, dt * 30));
+      h.holder.position.copy(h.push);
     }
     // a fingertip pressed onto a story marker
     this.pokeAt -= dt;
