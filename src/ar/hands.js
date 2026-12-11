@@ -79,8 +79,15 @@ export class Hands {
       caps.frustumCulled = false; caps.visible = false; caps.renderOrder = 20; scene.add(caps);
       // the smooth mesh arrives once the hand connects (its handedness is only known then); the outline is the stand-in until it loads
       const skin = new THREE.ShaderMaterial({ uniforms: { uFill: { value: new THREE.Color('#1560ff') }, uRim: { value: new THREE.Color('#9fd8ff') }, uGlow: { value: 0 } }, vertexShader: SKIN_VERT, fragmentShader: SKIN_FRAG, transparent: true, depthWrite: false });
+      // A controller lying beside you can also report a "hand": the headset invents a gripping fist around it, which then hangs
+      // in the air as a blue lump. Only a hand the cameras are really tracking counts (its profile names say "hand").
+      hand.addEventListener('disconnected', () => { this.hands[i].fake = false; });
       hand.addEventListener('connected', (e) => {
-        const h = this.hands[i]; if (!e.data?.hand || h.model) return;
+        const h = this.hands[i]; if (!e.data?.hand) return;
+        const names = e.data.profiles ?? [];
+        h.fake = names.length > 0 && !names.some((n) => n.includes('hand'));
+        h.still = 0; h.rest = null;
+        if (h.model) return;
         const holder = new THREE.Group(); hand.add(holder);
         h.model = new XRHandMeshModel(holder, hand, 'assets/hands/', e.data.handedness === 'left' ? 'left' : 'right', null, (object) => {
           const mesh = object.getObjectByProperty('type', 'SkinnedMesh'); if (!mesh) return;
@@ -105,7 +112,13 @@ export class Hands {
     const a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4();
     for (const [i, h] of this.hands.entries()) {
       const J = h.hand.joints; const wrist = J?.wrist;
-      h.tracked = h.hand.visible !== false && !!wrist && wrist.visible !== false && Object.keys(J).length > 20;
+      h.tracked = !h.fake && h.hand.visible !== false && !!wrist && wrist.visible !== false && Object.keys(J).length > 20;
+      // a real hand is never perfectly still; one that has not moved a hair for a few seconds is a resting controller or a stale pose
+      if (h.tracked) {
+        wrist.getWorldPosition(a); const tipJ = J['index-finger-tip']; if (tipJ) a.add(tipJ.getWorldPosition(b));
+        if (h.rest && a.distanceToSquared(h.rest) < 2.5e-7) h.still = (h.still ?? 0) + dt; else { h.still = 0; (h.rest ??= new THREE.Vector3()).copy(a); }
+        if (h.still > 4) h.tracked = false;
+      }
       h.bones.visible = h.caps.visible = h.tracked && !h.mesh; // the outline only until the smooth hand has loaded
       if (h.holder) h.holder.visible = h.tracked;
       if (h.tracked && h.mesh) h.model.updateMesh();

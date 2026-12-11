@@ -284,3 +284,7 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
 - Accuracy therefore depends on how fresh the elements are. Live elements are typically good to a few kilometres. If CelesTrak cannot be reached the app falls back to the stored snapshot in `public/assets/data/`, which ages; the satellite panel says so when that happens.
 - The Starlink swarm is recomputed about every 20 seconds and glided between fixes; the error from that is well under a kilometre.
 - Height is deliberately not to scale above about 2,000 km (`Globe.drawR`), so that geostationary satellites stay within reach.
+
+## Hands that are not hands
+
+A controller left beside you can be reported by the headset as a "hand" (a fist gripping it), which used to hang in the air as a blue lump. `src/ar/hands.js` now draws a hand only when its input profile is a real tracked hand, and hides any hand that has been perfectly still for four seconds until it moves again.
