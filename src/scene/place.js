@@ -82,6 +82,7 @@ export class Place {
       new THREE.CircleGeometry(60, 96).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: true }),
     );
+    this.disc.renderOrder = -2; // under everything else that is see-through: shadows first, then water, smoke and foam
     this.disc.userData.pick = { type: 'ground' };
     this.root.add(this.disc);
     // things standing on the ground (the story diorama) live in metres, scaled per frame

@@ -35,9 +35,11 @@ export function latLonFromDir(d) {
 }
 
 const EARTH_VERT = /* glsl */ `
-  varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos;
+  varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos; varying vec3 vObjV;
   void main() {
     vUv = uv; vObjN = normalize(position);
+    // direction to the viewer in the globe's own space, where the sun is known
+    vObjV = (cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz) * mat3(modelMatrix);
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vViewPos = mv.xyz; vViewN = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * mv;
@@ -46,7 +48,7 @@ const EARTH_FRAG = /* glsl */ `
   uniform sampler2D uDay, uNight, uData, uPatch;
   uniform vec4 uPatchBox;
   uniform vec3 uSun; uniform float uDataMix, uTime, uReveal, uGrid, uSunMix, uPatchMix, uPatchBase;
-  varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos;
+  varying vec2 vUv; varying vec3 vObjN; varying vec3 vViewN; varying vec3 vViewPos; varying vec3 vObjV;
   float line(float v, float w) { float f = abs(fract(v - 0.5) - 0.5) / fwidth(v); return 1.0 - min(f / w, 1.0); }
   void main() {
     float y01 = vObjN.y * 0.5 + 0.5;
@@ -64,8 +66,13 @@ const EARTH_FRAG = /* glsl */ `
     float lum = dot(day, vec3(0.299, 0.587, 0.114));
     vec3 dayC = mix(vec3(lum), day, 0.92) * vec3(0.94, 1.0, 1.08) * mix(1.0, 0.72 + 0.5 * max(sunDot, 0.0), uSunMix);
     float lights = clamp((night.r - night.b) * 7.0 + (dot(night, vec3(0.333)) - 0.32) * 2.5, 0.0, 1.0);
-    vec3 nightC = day * vec3(0.13, 0.20, 0.36) + vec3(1.0, 0.76, 0.42) * lights * 1.9;
+    vec3 nightC = (day * vec3(0.20, 0.27, 0.42) + vec3(0.004, 0.010, 0.022)) + vec3(1.0, 0.76, 0.42) * lights * 1.9;
     vec3 col = mix(nightC, dayC, dayAmt);
+    // sunlight glancing off open water: a broad sheen with a tight bright heart (none on land, ice or the night side)
+    vec3 on = normalize(vObjN), ov = normalize(vObjV);
+    float sea = smoothstep(0.02, 0.10, day.b - max(day.r, day.g * 0.82)) * (1.0 - smoothstep(0.30, 0.55, lum));
+    float rs = max(dot(reflect(-uSun, on), ov), 0.0);
+    col += vec3(1.0, 0.93, 0.80) * sea * dayAmt * uSunMix * (0.20 * pow(rs, 10.0) + 0.42 * pow(rs, 70.0)) * (1.0 - uDataMix);
     // twilight band
     col += vec3(1.0, 0.45, 0.18) * 0.07 * uSunMix * (1.0 - abs(smoothstep(-0.12, 0.2, sunDot) * 2.0 - 1.0));
     // live data layer
@@ -78,20 +85,30 @@ const EARTH_FRAG = /* glsl */ `
     col += vec3(0.25, 0.85, 1.0) * g * 0.075 * uGrid;
     // rim light
     vec3 vn = normalize(vViewN); vec3 vd = normalize(-vViewPos);
-    float fr = pow(1.0 - clamp(dot(vn, vd), 0.0, 1.0), 4.0);
-    col += vec3(0.16, 0.62, 1.0) * fr * 0.55;
+    // air seen edge-on: blue in sunlight, warm where the sun is setting, faint on the night side
+    float ndv = clamp(dot(vn, vd), 0.0, 1.0);
+    float lit = mix(1.0, smoothstep(-0.28, 0.30, sunDot), uSunMix);
+    float dusk = uSunMix * exp(-pow((sunDot - 0.02) / 0.13, 2.0));
+    vec3 air = mix(vec3(0.22, 0.58, 1.0), vec3(1.0, 0.52, 0.26), dusk * 0.7);
+    col = mix(col, air * (0.10 + 0.95 * lit), pow(1.0 - ndv, 2.6) * (0.25 + 0.55 * lit));
     float edge = smoothstep(0.035, 0.0, uReveal - y01) * step(uReveal, 0.999);
     col += vec3(0.5, 1.0, 1.0) * edge * 1.5;
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }`;
 const ATMO_FRAG = /* glsl */ `
-  uniform vec3 uColor; uniform float uPower, uGain;
-  varying vec3 vViewN; varying vec3 vViewPos;
+  uniform vec3 uSun; uniform float uSunMix;
+  varying vec3 vObjN; varying vec3 vObjV; varying vec3 vViewN; varying vec3 vViewPos;
   void main() {
     float c = clamp(-dot(normalize(vViewN), normalize(-vViewPos)), 0.0, 1.0);
-    float i = pow(clamp(c / 0.52, 0.0, 1.0), uPower);
-    gl_FragColor = vec4(uColor * i * uGain, i * uGain);
+    float h = clamp(c / 0.52, 0.0, 1.0);                       // 0 at the outer edge of the air, 1 at the ground
+    float sunDot = dot(normalize(vObjN), uSun);
+    float lit = mix(1.0, smoothstep(-0.34, 0.34, sunDot), uSunMix);
+    float dusk = uSunMix * exp(-pow((sunDot + 0.02) / 0.16, 2.0));
+    vec3 col = mix(vec3(0.16, 0.46, 1.0), vec3(0.55, 0.84, 1.0), pow(h, 5.0));  // paler and denser towards the ground
+    col = mix(col, vec3(1.0, 0.50, 0.24), dusk * pow(h, 2.0) * 0.75);
+    float i = (0.62 * pow(h, 2.6) + 0.5 * pow(h, 9.0)) * (0.16 + 0.84 * lit);
+    gl_FragColor = vec4(col * i, i);
     #include <colorspace_fragment>
   }`;
 
@@ -138,7 +155,49 @@ export function labelSprite(text, color) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
   s.scale.set(0.62, 0.62 * 96 / 512, 1);
+  s.userData.fill = w / 512; // how much of the sprite's width the text plate covers
   return s;
+}
+
+/**
+ * A soft sun shadow for a diorama, drawn once when it loads and laid on the ground beneath it. The model is
+ * flattened along the light's direction as seen from above, then blurred: no per-frame cost.
+ */
+function groundShadow(renderer, model) {
+  const SIZE = 512, SPAN = 1.7;
+  const rt = () => new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false });
+  const a = rt(), b = rt(); const scene = new THREE.Scene(); const cam = new THREE.OrthographicCamera(-SPAN / 2, SPAN / 2, SPAN / 2, -SPAN / 2, -10, 10);
+  const flat = new THREE.ShaderMaterial({
+    uniforms: { uSpan: { value: SPAN } }, side: THREE.DoubleSide, depthTest: false,
+    vertexShader: `uniform float uSpan; varying float vY; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; vec2 g = w.xz - vec2(0.36, 0.48) * max(w.y, 0.0); gl_Position = vec4(g.x * 2.0 / uSpan, -g.y * 2.0 / uSpan, 0.0, 1.0); }`,
+    fragmentShader: `varying float vY; void main() { if (vY < 0.004) discard; gl_FragColor = vec4(1.0); }`,
+  });
+  const blur = new THREE.ShaderMaterial({
+    uniforms: { uT: { value: null }, uD: { value: new THREE.Vector2() } }, depthTest: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D uT; uniform vec2 uD; varying vec2 vUv; void main() { float s = 0.0, t = 0.0; for (int i = -8; i <= 8; i++) { float w = exp(-float(i * i) / 26.0); s += texture2D(uT, vUv + uD * float(i)).r * w; t += w; } gl_FragColor = vec4(vec3(s / t), 1.0); }`,
+  });
+  const parent = model.parent; const xr = renderer.xr.enabled; const prev = renderer.getRenderTarget(); const alpha = renderer.getClearAlpha(); const auto = renderer.autoClear;
+  renderer.xr.enabled = false; renderer.autoClear = true; renderer.setClearColor(0x000000, 1);
+  scene.add(model); scene.overrideMaterial = flat; scene.updateMatrixWorld(true);
+  const culled = []; model.traverse((o) => { if (o.isMesh) { culled.push([o, o.frustumCulled]); o.frustumCulled = false; } });
+  renderer.setRenderTarget(a); renderer.render(scene, cam);
+  for (const [o, was] of culled) o.frustumCulled = was;
+  scene.overrideMaterial = null; parent.add(model);
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur); quad.frustumCulled = false; scene.add(quad);
+  for (const [src, dst, x, y] of [[a, b, 1, 0], [b, a, 0, 1], [a, b, 0.6, 0.6], [b, a, 0.6, -0.6]]) {
+    blur.uniforms.uT.value = src.texture; blur.uniforms.uD.value.set(x / SIZE, y / SIZE);
+    renderer.setRenderTarget(dst); renderer.render(scene, cam);
+  }
+  renderer.setRenderTarget(prev); renderer.setClearColor(0x000000, alpha); renderer.xr.enabled = xr; renderer.autoClear = auto;
+  b.dispose(); blur.dispose(); flat.dispose(); quad.geometry.dispose();
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { uT: { value: a.texture } }, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D uT; varying vec2 vUv; void main() { vec2 e = min(vUv, 1.0 - vUv); float k = texture2D(uT, vUv).r * smoothstep(0.0, 0.08, min(e.x, e.y)); gl_FragColor = vec4(0.01, 0.02, 0.04, k * 0.5); }`,
+  }));
+  m.position.y = 0.002; m.renderOrder = -1;
+  return m;
 }
 
 export class Globe {
@@ -188,15 +247,15 @@ export class Globe {
     this.earth.name = 'EarthSphere';
     this.spin.add(this.earth);
 
-    const atmo = (scale, side, power, gain, color) => new THREE.Mesh(
-      new THREE.SphereGeometry(scale, 96, 48),
+    this.halo = new THREE.Mesh(
+      new THREE.SphereGeometry(1.17, 96, 48),
       new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: new THREE.Color(color) }, uPower: { value: power }, uGain: { value: gain } },
-        vertexShader: EARTH_VERT, fragmentShader: ATMO_FRAG, side, transparent: true,
+        uniforms: { uSun: this.uniforms.uSun, uSunMix: this.uniforms.uSunMix }, // shared with the surface, so air and ground agree on where the sun is
+        vertexShader: EARTH_VERT, fragmentShader: ATMO_FRAG, side: THREE.BackSide, transparent: true,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }),
     );
-    this.halo = atmo(1.17, THREE.BackSide, 2.4, 0.95, '#2aa8ff');
+    this.halo.rotation.y = LON_SHIFT;
     this.spin.add(this.halo);
 
     // orbit rings – a quiet "instrument" motif
@@ -284,12 +343,12 @@ export class Globe {
         g.add(m); return m;
       };
       const ringGeo = new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2);
-      const base = add(ringGeo, { opacity: 0.9 }); base.scale.setScalar(0.05);
-      const pulse = add(ringGeo, { opacity: 0.6 });
+      const base = add(ringGeo, { opacity: 0.7 }); base.scale.setScalar(0.05);
+      const pulse = add(ringGeo, { opacity: 0.4 });
       // beacons that stand close together get taller masts in turn, so their labels do not sit on top of each other
       const near = STORIES.slice(0, STORIES.indexOf(s)).filter((o) => this.markerDirs[o.id].angleTo(dir) < 0.34).length;
       const lift = near * 0.17;
-      const beam = add(new THREE.CylinderGeometry(0.004, 0.012, 0.3 + lift, 12, 1, true).translate(0, 0.15 + lift / 2, 0), { map: beamTex, opacity: 0.85 });
+      const beam = add(new THREE.CylinderGeometry(0.0025, 0.006, 0.3 + lift, 10, 1, true).translate(0, 0.15 + lift / 2, 0), { map: beamTex, opacity: 0.6 });
       const gem = add(new THREE.OctahedronGeometry(0.03, 0), { opacity: 0.95, blending: THREE.NormalBlending });
       gem.position.y = 0.33 + lift;
       const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.046, 0)), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
@@ -298,7 +357,7 @@ export class Globe {
       const hit = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), new THREE.MeshBasicMaterial({ visible: false }));
       hit.position.y = 0.22 + lift / 2; hit.userData.pick = { type: 'story', id: s.id }; g.add(hit);
       this.pickables.push(hit);
-      g.userData = { pulse, gem, wire, beam, label, lift, phase: Math.random() };
+      g.userData = { pulse, gem, wire, beam, label, lift, fill: label.userData.fill, phase: Math.random() };
       g.scale.setScalar(0.0001);
       this.beacons.add(g);
       this.stories.get(s.id).beacon = g;
@@ -549,6 +608,7 @@ export class Globe {
       model.userData.baseY = model.position.y;
       // the model and its effects turn together to line up with the real place (degrees anticlockwise from above)
       const inner = new THREE.Group(); inner.rotation.y = ((story.fly?.turn ?? 0) * Math.PI) / 180; inner.add(model);
+      if (this.renderer) inner.add(groundShadow(this.renderer, model));
       const holder = new THREE.Group(); holder.add(inner);
       return { holder, fx: attachFx(story.id, inner, model) };
     }).catch((e) => { console.warn('diorama failed to load', story.id, e); st.diorama = null; return null; });
@@ -649,6 +709,53 @@ export class Globe {
     return null;
   }
 
+  /** Turn the sunlit side towards the viewer, a little off-centre so that dusk or dawn shows at one edge. */
+  faceDaylight(camera) {
+    const s = this.sun ?? subsolar(new Date());
+    const dir = dirFromLatLon(s.lat * 0.4, s.lon + 38);
+    this.focus(dir, camera, 0.06); this._qt = 1; this.spin.quaternion.copy(this._q1);
+  }
+
+  /**
+   * Keep the story names readable. Those on the far side of the globe fade away, and where two would overlap on
+   * screen only the one nearer the viewer is shown. Checked a few times a second, with the change eased in.
+   */
+  _declutter(dt, camera) {
+    this._tidy = (this._tidy ?? 0) - dt;
+    if (camera && this._tidy <= 0) {
+      this._tidy = 0.2;
+      const cam = camera.getWorldPosition(new THREE.Vector3()), centre = this.anchor.getWorldPosition(new THREE.Vector3());
+      const view = cam.clone().sub(centre); const far = view.length() / this.radius; view.normalize();
+      const p = new THREE.Vector3(), up = new THREE.Vector3(); const list = [];
+      for (const st of this.stories.values()) {
+        const d = st.beacon.userData;
+        d.label.getWorldPosition(p); up.copy(p).sub(centre).normalize();
+        const facing = up.dot(view);
+        const behind = facing < 1 / Math.max(1.05, far) - 0.42; // below the horizon, allowing for how far the mast sticks out
+        d.dim = behind ? 0.22 : 1; d.labelTarget = 0;
+        if (behind) continue;
+        const depth = p.distanceTo(cam); const w = d.label.getWorldScale(new THREE.Vector3()).x;
+        p.applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+        const k = camera.projectionMatrix.elements; // half-size of the name on screen, in the same units as p
+        list.push({ d, x: p.x, y: p.y, hw: (w * 0.5 * d.fill * k[0]) / depth, hh: (w * 0.075 * k[5]) / depth, rank: facing + (d.labelShown > 0.5 ? 0.12 : 0) });
+      }
+      list.sort((a, b) => b.rank - a.rank);
+      const kept = [];
+      for (const a of list) {
+        if (kept.some((b) => Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.hh + b.hh)) continue;
+        kept.push(a); a.d.labelTarget = 1;
+      }
+    }
+    const k = Math.min(1, dt * 7);
+    for (const st of this.stories.values()) {
+      const d = st.beacon.userData;
+      d.labelShown = (d.labelShown ?? 0) + ((d.labelTarget ?? 1) - (d.labelShown ?? 0)) * k;
+      d.dimmed = (d.dimmed ?? 1) + ((d.dim ?? 1) - (d.dimmed ?? 1)) * k;
+      d.label.material.opacity = d.labelShown; d.label.visible = d.labelShown > 0.02;
+      d.gem.material.opacity = 0.95 * d.dimmed; d.wire.material.opacity = 0.7 * d.dimmed; d.beam.material.opacity = 0.6 * d.dimmed;
+    }
+  }
+
   // ---------------------------------------------------------------- frame
   update(dt, camera) {
     this.time += dt;
@@ -689,10 +796,11 @@ export class Globe {
       d.shown = ease(d.shown ?? 0, show, 6);
       b.scale.setScalar(Math.max(0.0001, d.shown * ms));
       const t = (this.time * 0.45 + d.phase) % 1;
-      d.pulse.scale.setScalar(0.05 + t * 0.14); d.pulse.material.opacity = 0.7 * (1 - t);
+      d.pulse.scale.setScalar(0.05 + t * 0.1); d.pulse.material.opacity = 0.4 * (1 - t);
       d.gem.rotation.y = d.wire.rotation.y = this.time * 1.2 + d.phase * 6;
       d.gem.position.y = d.wire.position.y = 0.33 + d.lift + Math.sin(this.time * 1.6 + d.phase * 6) * 0.012;
     }
+    this._declutter(dt, camera);
     this.eventMat.size = (0.042 + 0.012 * Math.sin(this.time * 3)) * Math.max(ms, 0.06);
     this.probePin.scale.setScalar(ms);
     if (this.probePin.visible) {

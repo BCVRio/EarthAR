@@ -7,12 +7,15 @@ import { eventStyle } from '../data/live.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+export const storyThumb = (id) => `assets/thumbs/${id}.webp`;
+
 export class Hud {
   constructor(actions) {
     this.a = actions;
     this.el = { panel: $('#panel'), vitals: $('#vitals'), legend: $('#legend'), toast: $('#toast'), clock: $('#clock') };
-    $('#layer-row').innerHTML = LAYERS.map((l) => `<button class="chip" role="tab" data-layer="${l.id}" aria-selected="false">${esc(l.name)}</button>`).join('');
-    $('#story-row').innerHTML = STORIES.map((s) => `<button class="chip" data-story="${s.id}" style="--c:${s.color}"><span class="dot"></span>${esc(s.title)}</button>`).join('');
+    $('#layer-row').innerHTML = LAYERS.map((l) => `<button class="chip" data-layer="${l.id}" aria-pressed="false">${esc(l.name)}</button>`).join('');
+    $('#story-row').innerHTML = STORIES.map((s) => `<button class="card" data-story="${s.id}" style="--c:${s.color}"><img src="${storyThumb(s.id)}" alt="" width="368" height="230" loading="lazy" draggable="false"><span>${esc(s.title)}</span></button>`).join('');
+    this._bindDock();
     $('#layer-row').addEventListener('click', (e) => { const b = e.target.closest('[data-layer]'); if (b) this.a.layer(b.dataset.layer); });
     $('#story-row').addEventListener('click', (e) => { const b = e.target.closest('[data-story]'); if (b) this.a.story(b.dataset.story); });
     $('#btn-ar').onclick = () => this.a.start('ar');
@@ -48,6 +51,31 @@ export class Hud {
     });
     this._bindPanelSwipe();
     setInterval(() => this.tick(), 1000); this.tick();
+  }
+
+  /** The dock shows one thing at a time: story cards, data layers, or what is up in space. */
+  _bindDock() {
+    const dock = $('#dock'); const tabs = [...dock.querySelectorAll('[role="tab"]')];
+    const show = (tab, focus) => {
+      dock.dataset.tab = tab.dataset.tab;
+      for (const t of tabs) {
+        const on = t === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+        $(`#${t.getAttribute('aria-controls')}`).hidden = !on;
+      }
+      if (focus) tab.focus();
+    };
+    show(tabs[0]);
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => show(t));
+      t.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) show(tabs[(i + d + tabs.length) % tabs.length], true); });
+    });
+    // with a mouse the cards move by wheel or by the arrows at either end; touch simply swipes
+    const row = $('#story-row'); const nudges = [...dock.querySelectorAll('[data-nudge]')];
+    const ends = () => { nudges[0].disabled = row.scrollLeft < 4; nudges[1].disabled = row.scrollLeft > row.scrollWidth - row.clientWidth - 4; };
+    row.addEventListener('scroll', ends, { passive: true });
+    new ResizeObserver(ends).observe(row);
+    row.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); row.scrollLeft += e.deltaY; } }, { passive: false });
+    for (const b of nudges) b.addEventListener('click', () => row.scrollBy({ left: +b.dataset.nudge * row.clientWidth * 0.8, behavior: 'smooth' }));
   }
 
   /** Tuck the panel down to a slim title bar so the globe is in full view; the story keeps playing. */
@@ -110,7 +138,7 @@ export class Hud {
 
   setLayer(id, loading) {
     for (const b of document.querySelectorAll('[data-layer]')) {
-      b.setAttribute('aria-selected', String(b.dataset.layer === id));
+      b.setAttribute('aria-pressed', String(b.dataset.layer === id));
       b.classList.toggle('loading', loading && b.dataset.layer === id);
     }
     const l = LAYERS.find((x) => x.id === id);
@@ -131,7 +159,7 @@ export class Hud {
     this.el.vitals.innerHTML = parts.join('');
   }
 
-  /** view: { kicker, title, color, tiles, loading, meta, footnote, text, links } */
+  /** view: { kicker, title, color, tiles, loading, meta, footnote, text, links, nav: { at, of, prev, next } } */
   renderPanel(v) {
     const tiles = v.loading
       ? Array.from({ length: 3 }, () => '<div class="tile skel"><p class="l">Live reading</p><p class="v">···</p><p class="n">contacting sensors</p></div>').join('')
@@ -146,7 +174,8 @@ export class Hud {
         <div class="tiles">${tiles}</div>
         ${v.meta ? `<p class="meta">${v.meta}</p>` : ''}
         ${v.text ? `<p class="story-text">${esc(v.text)}</p>` : ''}${links}
-      </div>`;
+      </div>
+      ${v.nav ? `<div class="p-foot"><button class="pill" data-act="prev" aria-label="Previous story: ${esc(v.nav.prev)}">‹</button><span class="pg">${v.nav.at} / ${v.nav.of}</span><button class="pill next" data-act="next" aria-label="Next story: ${esc(v.nav.next)}"><span>${esc(v.nav.next)}</span> ›</button></div>` : ''}`;
     // re-rendering (live readings arriving) must not throw the reader back to the top of the same story
     const body = this.el.panel.querySelector('.p-body');
     if (this._panelKey === v.title) body.scrollTop = this._panelScroll ?? 0; else { this._panelKey = v.title; this._panelScroll = 0; }

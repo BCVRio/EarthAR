@@ -79,7 +79,7 @@ export const STORIES = [
     sfx: { start: 'exr-desertification-finish', loop: 'exr-desertification-loop', end: 'exr-desertification-finish' },
     vo: ['vo/desert-1.mp3', 'vo/desert-2.mp3'],
     geo: { lat: 15.0, lon: 8.0, place: 'Sahel, Niger' },
-    upgrade: { url: 'assets/dioramas/desert.glb', lite: 'assets/dioramas/desert-lite.glb', sink: 0.055 },
+    upgrade: { url: 'assets/dioramas/desert.glb', lite: 'assets/dioramas/desert-lite.glb', sink: 0.04 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
     fly: { lat: 16.9633, lon: 8.0853, size: 420, place: 'Agadez, edge of the Sahara' },
     layer: 'aerosol',
@@ -140,7 +140,7 @@ export const STORIES = [
     vo: ['vo/wildfire-1.mp3', 'vo/wildfire-2.mp3'],
     geo: { lat: 39.76, lon: -121.62, place: 'Paradise, California' },
     layer: 'fires',
-    upgrade: { url: 'assets/dioramas/wildfire.glb', lite: 'assets/dioramas/wildfire-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/wildfire.glb', lite: 'assets/dioramas/wildfire-lite.glb', sink: 0.008 },
     fly: { lat: 39.76722, lon: -121.6195, size: 210, place: 'Paradise, California' },
     pages: [
       'Fire is a natural part of many landscapes, and some forests even depend on it to renew themselves. But as the climate warms, hotter and drier conditions are making fire seasons longer and fires far more intense.\n\nIn November 2018, the Camp Fire swept through the town of Paradise in northern California. It destroyed most of the town in a single day and killed 85 people, making it the deadliest wildfire in the state’s history.',
@@ -172,7 +172,7 @@ export const STORIES = [
     vo: ['vo/air-1.mp3', 'vo/air-2.mp3'],
     geo: { lat: 28.6139, lon: 77.209, place: 'Delhi, India' },
     layer: 'aerosol',
-    upgrade: { url: 'assets/dioramas/air.glb', lite: 'assets/dioramas/air-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/air.glb', lite: 'assets/dioramas/air-lite.glb', sink: 0.004 },
     fly: { lat: 28.6163, lon: 77.2525, size: 420, turn: 187, place: 'Delhi, India' },
     pages: [
       'Almost everyone on Earth breathes air that is dirtier than the World Health Organization considers safe. Air pollution is linked to millions of early deaths every year, making it one of the greatest environmental risks to human health.\n\nDelhi, home to more than 30 million people, is often ranked among the most polluted big cities in the world. Each winter, smoke, traffic fumes and dust settle over the city in a thick haze.',
@@ -188,7 +188,7 @@ export const STORIES = [
     vo: ['vo/energy-1.mp3', 'vo/energy-2.mp3'],
     geo: { lat: 27.53, lon: 71.92, place: 'Bhadla Solar Park, India' },
     layer: 'sun',
-    upgrade: { url: 'assets/dioramas/energy.glb', lite: 'assets/dioramas/energy-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/energy.glb', lite: 'assets/dioramas/energy-lite.glb', sink: 0.006 },
     fly: { lat: 27.4695, lon: 71.96675, size: 500, turn: 90, place: 'Bhadla Solar Park, Rajasthan' },
     pages: [
       'Not every story on this globe is a warning. In the desert of Rajasthan, in north-west India, millions of solar panels stretch to the horizon.\n\nThis is Bhadla Solar Park, one of the largest solar farms in the world. On land too hot and dry to farm, it turns sunlight into enough clean electricity to power millions of homes.',
@@ -203,7 +203,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/glacier.mp3' },
     vo: ['vo/glacier-1.mp3', 'vo/glacier-2.mp3'],
     geo: { lat: 46.4421, lon: 8.0716, place: 'Great Aletsch Glacier, Switzerland' },
-    upgrade: { url: 'assets/dioramas/glacier.glb', lite: 'assets/dioramas/glacier-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/glacier.glb', lite: 'assets/dioramas/glacier-lite.glb', sink: 0.006 },
     fly: { lat: 46.4066, lon: 8.0409, size: 1100, turn: -73, place: 'Great Aletsch Glacier, Switzerland' },
     pages: [
       'High in the Swiss Alps lies the Great Aletsch, the largest glacier in the Alps: a river of ice more than 20 kilometers long. Like almost every glacier on Earth, it is shrinking.\n\nSince 1870 it has retreated by more than three kilometers, and in places its surface has dropped by hundreds of meters. Around the world, glaciers are now losing ice faster than at any time on record.',
@@ -218,7 +218,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/aral.mp3' },
     vo: ['vo/aral-1.mp3', 'vo/aral-2.mp3'],
     geo: { lat: 43.7896, lon: 59.0276, place: 'Moynaq, Uzbekistan' },
-    upgrade: { url: 'assets/dioramas/aral.glb', lite: 'assets/dioramas/aral-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/aral.glb', lite: 'assets/dioramas/aral-lite.glb', sink: 0.0 },
     fly: { lat: 43.78985, lon: 59.0352, size: 300, place: 'Moynaq, Uzbekistan' },
     pages: [
       'The Aral Sea, on the border of Kazakhstan and Uzbekistan, was once the fourth largest lake in the world. From the 1960s, the rivers that fed it were diverted to irrigate cotton fields in the desert.\n\nStarved of water, the sea began to shrink. Today, around nine tenths of it has gone. Moynaq, once a busy fishing port, now sits far from the shore, its rusting ships stranded on the sand.',
@@ -233,7 +233,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/permafrost.mp3' },
     vo: ['vo/permafrost-1.mp3', 'vo/permafrost-2.mp3'],
     geo: { lat: 67.58, lon: 134.771, place: 'Batagaika Crater, Siberia' },
-    upgrade: { url: 'assets/dioramas/permafrost.glb', lite: 'assets/dioramas/permafrost-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/permafrost.glb', lite: 'assets/dioramas/permafrost-lite.glb', sink: 0.0 },
     fly: { lat: 67.5797, lon: 134.762, size: 500, turn: 90, place: 'Batagaika Crater, Siberia' },
     pages: [
       'Across the far north, the ground has been frozen for thousands of years. This is permafrost, and it lies beneath around a quarter of the land in the Northern Hemisphere.\n\nNow it is thawing. In Siberia, the Batagaika crater is a vast scar in the forest, around a kilometer long and growing wider every year, as the ice within the soil melts and the land collapses.',
@@ -263,7 +263,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/storms.mp3' },
     vo: ['vo/storms-1.mp3', 'vo/storms-2.mp3'],
     geo: { lat: 29.9584, lon: -90.0644, place: 'New Orleans, Louisiana' },
-    upgrade: { url: 'assets/dioramas/storms.glb', lite: 'assets/dioramas/storms-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/storms.glb', lite: 'assets/dioramas/storms-lite.glb', sink: 0.003 },
     fly: { lat: 29.9716, lon: -90.02212, size: 400, turn: 256, place: 'Lower Ninth Ward, New Orleans' },
     pages: [
       'Hurricanes draw their power from warm ocean water. As the seas heat up, the strongest storms are becoming more intense, carrying more rain and gaining strength more quickly.\n\nIn August 2005, Hurricane Katrina struck the coast of Louisiana. The flood defenses of New Orleans failed, most of the city was flooded, and more than 1,300 people lost their lives.',
@@ -278,7 +278,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/rivers.mp3' },
     vo: ['vo/rivers-1.mp3', 'vo/rivers-2.mp3'],
     geo: { lat: 36.0161, lon: -114.7377, place: 'Hoover Dam, Lake Mead' },
-    upgrade: { url: 'assets/dioramas/rivers.glb', lite: 'assets/dioramas/rivers-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/rivers.glb', lite: 'assets/dioramas/rivers-lite.glb', sink: 0.006 },
     fly: { lat: 36.01621, lon: -114.73783, size: 600, turn: 321, place: 'Hoover Dam, Lake Mead' },
     pages: [
       'The Colorado River supplies water to around 40 million people and millions of acres of farmland across the American Southwest. Lake Mead, held back by the Hoover Dam, is its largest reservoir.\n\nAfter more than twenty years of drought, the lake has fallen to its lowest levels since it was first filled. A pale band of bleached rock, known as the bathtub ring, shows how far the water has dropped.',
@@ -293,7 +293,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/fashion.mp3' },
     vo: ['vo/fashion-1.mp3', 'vo/fashion-2.mp3'],
     geo: { lat: -20.2676, lon: -70.0921, place: 'Alto Hospicio, Atacama Desert' },
-    upgrade: { url: 'assets/dioramas/fashion.glb', lite: 'assets/dioramas/fashion-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/fashion.glb', lite: 'assets/dioramas/fashion-lite.glb', sink: 0.006 },
     fly: { lat: -20.2024, lon: -70.0424, size: 420, place: 'Alto Hospicio, Atacama Desert' },
     pages: [
       'In the Atacama Desert of northern Chile, one of the driest places on Earth, mountains of unwanted clothes lie scattered across the sand.\n\nTens of thousands of tons of used and unsold clothing arrive in Chile every year from around the world. Much of what cannot be resold ends up dumped in the desert, where it may take centuries to break down.',
@@ -308,7 +308,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/greenwall.mp3' },
     vo: ['vo/greenwall-1.mp3', 'vo/greenwall-2.mp3'],
     geo: { lat: 15.99, lon: -15.32, place: 'Widou Thiengoly, Senegal' },
-    upgrade: { url: 'assets/dioramas/greenwall.glb', lite: 'assets/dioramas/greenwall-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/greenwall.glb', lite: 'assets/dioramas/greenwall-lite.glb', sink: 0.0 },
     fly: { lat: 15.98895, lon: -15.32483, size: 400, turn: -20, place: 'Widou Thiengoly, Senegal' },
     pages: [
       'Along the southern edge of the Sahara, an extraordinary project is taking shape. The Great Green Wall is an African-led plan to restore a band of land stretching 8,000 kilometers across the continent, from Senegal in the west to Djibouti in the east.\n\nIts aim is to bring back to life 100 million hectares of degraded land, by planting trees and reviving the soil.',
@@ -323,7 +323,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/wolves.mp3' },
     vo: ['vo/wolves-1.mp3', 'vo/wolves-2.mp3'],
     geo: { lat: 44.8981, lon: -110.2563, place: 'Lamar Valley, Yellowstone' },
-    upgrade: { url: 'assets/dioramas/wolves.glb', lite: 'assets/dioramas/wolves-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/wolves.glb', lite: 'assets/dioramas/wolves-lite.glb', sink: 0.0 },
     fly: { lat: 44.8983, lon: -110.2561, size: 900, turn: 10, place: 'Lamar Valley, Yellowstone' },
     pages: [
       'By the 1920s, wolves had been hunted out of Yellowstone, the world’s first national park. Without them, herds of elk grew large and grazed heavily on young trees along the rivers.\n\nIn 1995, after seventy years, wolves were brought back. What followed has become one of the most famous stories in conservation.',
@@ -338,7 +338,7 @@ export const STORIES = [
     clips: {}, sfx: { loop: 'fx/bees.mp3' },
     vo: ['vo/bees-1.mp3', 'vo/bees-2.mp3'],
     geo: { lat: 37.5208, lon: -120.8494, place: 'Central Valley, California' },
-    upgrade: { url: 'assets/dioramas/bees.glb', lite: 'assets/dioramas/bees-lite.glb', sink: 0.02 },
+    upgrade: { url: 'assets/dioramas/bees.glb', lite: 'assets/dioramas/bees-lite.glb', sink: 0.0 },
     fly: { lat: 37.54354, lon: -120.8265, size: 480, place: 'Central Valley, California' },
     pages: [
       'Every February, the almond orchards of California’s Central Valley burst into bloom, and the largest pollination event on Earth begins. Around two million beehives, most of the commercial hives in the United States, are trucked in to pollinate the trees.\n\nWithout bees, there would be no almonds. Around three quarters of the world’s food crops depend, at least partly, on animals like these to pollinate them.',

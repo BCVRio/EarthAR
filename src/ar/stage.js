@@ -228,6 +228,15 @@ export class Stage {
     const low = floor + globe.radius + 0.03 - globe.anchor.position.y;
     if (low > 0) { this.placement.offset.y += low; globe.anchor.position.y += low; }
   }
+  /** Slide the whole picture sideways by `shiftView` (a fraction of the screen width), without changing its perspective. */
+  _slide(dt) {
+    if (this.mode !== 'viewer') { this._shift = 0; if (this.camera.view?.enabled) this.camera.clearViewOffset(); return; } // never in AR: the picture has to line up with the room
+    const to = this.shiftView ?? 0; const was = this._shift ?? to;
+    this._shift = Math.abs(to - was) < 0.0005 ? to : was + (to - was) * Math.min(1, dt * 3);
+    const w = innerWidth, h = innerHeight; const v = this.camera.view;
+    if (this._shift) { if (!v?.enabled || v.offsetX !== -this._shift * w || v.fullWidth !== w || v.fullHeight !== h) this.camera.setViewOffset(w, h, -this._shift * w, 0, w, h); }
+    else if (v?.enabled) this.camera.clearViewOffset();
+  }
   /** True on headsets and glasses: no touch screen, so the in-world menu and hands are the interface. */
   get headset() { return this.mode === 'webxr' && !this.hasDomOverlay; }
   /** The pointing ray of controller / hand i, as a raycaster. */
@@ -443,6 +452,7 @@ export class Stage {
       this.camera.position.lerp(want, Math.min(1, dt * 5));
       this.camera.lookAt(look);
     }
+    this._slide(dt);
     for (const fn of this.frameCbs) fn(dt, frame);
     if (this.slamShared) { this.renderer.resetState(); this.renderer.clearDepth(); } // the tracker has just drawn the camera image into this canvas
     this.renderer.render(this.scene, this.camera);

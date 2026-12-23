@@ -164,14 +164,27 @@ embedded textures. They live in `public/assets/dioramas/`, are downloaded only w
 opened, and are switched on per story by the `upgrade` field in `src/content/stories.js`; remove that field to fall
 back to the recovered original.
 
-The generated meshes are single static objects with no rig, so they are brought to
-life in `src/scene/fx.js`: weather particles (snow, bubbles, falling leaves, smoke and
-embers, blowing dust), floating and rocking, wind sway and a slow coral-bleaching wave
-done in the material, and separately generated animal models (three reef fish, a
-vulture, a gull, a macaw in `public/assets/actors/`, which also holds the space
-station model) that swim and soar on procedural
-paths. Their thick base slabs are sunk below the ground (`sink` in the story config).
+The dioramas are single static objects, brought to life in `src/scene/fx.js`: weather
+particles (snow, bubbles, falling leaves, smoke and embers, blowing dust), floating and
+rocking, wind sway and a slow coral-bleaching wave done in the material, and rigged
+animals from `public/assets/actors/` (see "Animals and props made with Blender").
+Each one casts a sun shadow on the ground, drawn once when it loads.
+
+`sink` in the story config is how far the model's base slab goes below the ground, as a
+fraction of its width. Keep it smaller than the slab is thick: several models are only a
+few thousandths deep, and too large a value buries their ground and leaves just the
+tallest parts showing.
 The recovered original scene (`earth.glb`) is now only loaded for the ozone story.
+
+## Animals and props made with Blender
+
+Blender runs as a Python module, so no installation or window is needed (`pip install bpy`):
+
+- `python tools/blender/rig_actors.py` takes the static animals in `tools/blender/source/`, gives
+  each a skeleton, skin weights and looping clips (`flap` and `glide` for birds, `swim`, `run`,
+  and `float` and `crack` for the otter) and writes them to `public/assets/actors/`.
+- `python tools/blender/make_props.py` models the acacia, willow, mangrove, wind turbine,
+  butterfly and songbird from scratch. They are vertex-coloured and 9 to 54 KB each.
 
 ## Writing a new story
 
@@ -179,7 +192,8 @@ Add an entry to `STORIES` in `src/content/stories.js`: title, colour, two pages 
 two narration files, a `fly` destination (latitude, longitude, how many metres wide the
 diorama stands, place name) and an `upgrade` diorama model. Its beacon appears at the
 `fly` location automatically. Give it live tiles in `storyMetrics()` (`src/data/live.js`)
-and effects in `attachFx()` (`src/scene/fx.js`). The four newest stories were written
+and effects in `attachFx()` (`src/scene/fx.js`). Add a 368 x 230 picture of it as
+`public/assets/thumbs/<id>.webp` for the story card. The four newest stories were written
 for this remake and are marked for editorial review; their facts should be checked
 before launch.
 
@@ -199,6 +213,7 @@ src/
   ui/hud.js            2D interface      ui/spatialPanel.js   in-world interface for headsets
 public/assets/         earth.glb, upgraded dioramas, base maps, audio
 recovered/ui/          original UI art, kept for reference
+tools/blender/         rigs the animals and models the props
 tools/recover/         scripts used to extract the original build
 ```
 
@@ -229,7 +244,7 @@ beacons. Five of the six dioramas are regenerated at higher fidelity (see above)
 
 ## More space: Starlink and the planets
 
-- **Starlink** (chip under the globe, or the Live data tab in a headset): fetched from CelesTrak the first time it is
+- **Starlink** (Space tab under the globe, or the Live data tab in a headset): fetched from CelesTrak the first time it is
   switched on, in the compact two-line format, and thinned to at most 4,000 evenly spread satellites (1,500 on the
   lite profile). Orbits are recomputed every 20 seconds in small slices and the points glide between fixes
   (`loadStarlink` / `locateMany` in `src/data/satellites.js`, `setSwarm` in `src/scene/globe.js`). There is no stored
@@ -273,7 +288,7 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
 
 ## Story animation, sounds and newer stories
 
-- **Animation without rigs.** The animals are single unrigged meshes, so their movement is done in the vertex shader (`ANIM` in `src/scene/fx.js`): wings beat, fish tails sweep, wolves' legs stride. Scripted moments (trees falling in the jungle, whales surfacing, a satellite pass revealing a methane plume) run on each story's loop clock.
+- **Animation.** Animals have real skeletons and clips made in Blender; `pose()` in `src/scene/fx.js` plays them by clip time, so flapping, gliding and swimming follow the path they are on. Scripted moments (trees falling in the jungle, whales surfacing, a satellite pass revealing a methane plume) run on each story's loop clock.
 - **Sounds.** Every story has an ambience loop in `public/assets/audio/fx/<id>.mp3`, and some moments trigger a one-shot through `fxEvents.play` (chainsaw, tree fall, thunder, calving, howl, whale blow, otter cracking a shell).
 - **Stories added later:** `mangroves` (Sundarbans), `whales` (Grytviken, South Georgia), `kelp` (Monterey Bay) and `methane` (Permian Basin). Positions of the effects on these four dioramas are the constants `MANGROVE`, `WHALES`, `KELP` and `METHANE` in `src/scene/fx.js`.
 - **Planets.** Venus, Mars, Jupiter, Saturn and Neptune use NASA maps in `public/assets/planets/`; the rest are drawn in code.

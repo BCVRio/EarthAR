@@ -56,9 +56,15 @@ const hud = new Hud({
   panel: (act) => panelAction(act),
 });
 
+/** Upright phones and small tablets: text comes up from the bottom. Wider or sideways screens have it at the side. */
+const bottomSheet = () => innerWidth < 900 && !(innerWidth >= 640 && innerHeight <= 500);
+
 function setState(s) {
   app.state = s; hud.setState(s); spatial?.setState(s);
-  stage.liftView = (s === 'story' || s === 'probe') && innerWidth < 900 && !hud.minimised;
+  // text down one side of a wide screen: move the picture into the space beside it
+  const beside = Math.min(420, innerWidth * 0.44) / innerWidth / 2;
+  stage.shiftView = bottomSheet() ? 0 : s === 'intro' ? 0.18 : s === 'story' && !hud.minimised ? -beside : 0;
+  stage.liftView = (s === 'story' || s === 'probe') && bottomSheet() && !hud.minimised;
 }
 const fmtTime = (t) => (t ? `${String(t).replace('T', ' ').slice(0, 16)} UTC` : 'just now');
 
@@ -74,6 +80,7 @@ async function boot() {
   ]);
   modes = m;
   globe = new Globe(model, { day, night });
+  globe.renderer = stage.renderer; // used once per diorama, to draw its shadow
   globe.anchor.visible = false;
   stage.scene.add(globe.anchor);
   surface = new Place({ imageSize: PROFILE.lite ? 512 : 1024 });
@@ -102,7 +109,8 @@ async function boot() {
   else { hud.hideArButton(); hud.setModeNote('AR needs a phone, tablet or headset. On this device you can explore the same live globe in 3D.'); }
   if (PROFILE.lite) hud.setProfileNote('Lite mode for glasses is on. <a href="?lite=0">Switch to full quality</a>');
   hud.setBoot(1);
-  stage.viewerSet.visible = true; stage.place(globe, { fresh: true }); globe.anchor.visible = true; globe.uniforms.uReveal.value = 1; globe._sunTarget = 0.35;
+  stage.viewerSet.visible = true; stage.place(globe, { fresh: true }); globe.anchor.visible = true; globe.uniforms.uReveal.value = 1; globe._sunTarget = 1;
+  stage.renderer.render(stage.scene, stage.camera); globe.faceDaylight(stage.viewCamera);
   setState('intro');
   if (new URLSearchParams(location.search).has('autostart')) start('viewer');
 
@@ -146,7 +154,7 @@ async function boot() {
     const b = e.target.closest?.('button'); if (!b || b.disabled) return;
     if (b.matches('#btn-begin, #btn-reset, #btn-ar, #btn-3d, [data-story]')) return;
     if (b.id === 'btn-sound') { setTimeout(() => audio.tone('on'), 0); return; }
-    if (b.hasAttribute('aria-pressed')) { setTimeout(() => audio.tone(b.getAttribute('aria-pressed') === 'true' ? 'on' : 'off'), 0); return; }
+    if (b.hasAttribute('aria-pressed') && !b.dataset.layer) { setTimeout(() => audio.tone(b.getAttribute('aria-pressed') === 'true' ? 'on' : 'off'), 0); return; }
     audio.tone(b.id.startsWith('zoom') ? 'zoom' : b.matches('[data-layer], [role="tab"], [data-d]') ? 'tab' : b.dataset.act === 'close' ? 'close' : b.id === 'btn-place' ? 'lock' : 'tap');
   });
   // bare hands on the globe
@@ -395,8 +403,8 @@ function restPose() {
   const normal = fwd.clone().negate().multiplyScalar(Math.cos(tilt)).addScaledVector(up, Math.sin(tilt)).normalize();
   const south = new THREE.Vector3().crossVectors(right, normal).normalize();
   const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, normal, south));
-  const narrow = innerWidth < 900;
-  const pos = camPos.clone().addScaledVector(fwd, 1.0).addScaledVector(up, narrow ? 0.08 : -0.1);
+  const narrow = bottomSheet();
+  const pos = camPos.clone().addScaledVector(fwd, 1.0).addScaledVector(up, narrow ? (innerHeight > innerWidth * 1.3 ? 0.17 : 0.08) : -0.1);
   const half = Math.tan(((cam.fov ?? 50) * Math.PI) / 360);
   return { pos, quat, scale: half * Math.min(1, cam.aspect ?? 1) * 1.05 };
 }
@@ -625,6 +633,10 @@ function openStory(id) {
   if (app.state !== 'explore' && app.state !== 'story' && app.state !== 'probe') return;
   if (app.story && app.story.id !== id) audio.play(app.story.sfx.end, 0.5);
   if (app.state === 'explore') app.prevLayer = app.layer;
+  else if (app.story && app.story.id !== id) { // straight on from another story: put away what that one left on the globe
+    globe.exitStory();
+    if (app.prevLayer && app.prevLayer !== app.layer) setLayer(app.prevLayer);
+  }
   globe.setProbe(null);
   app.story = s; app.page = 0;
   audio.play(UI_SFX.select, 0.7);
@@ -639,7 +651,7 @@ function openStory(id) {
       app.dioramaItem = surface.addItem(d.holder, s.fly.lat, s.fly.lon, s.fly.size);
       globe.stories.get(s.id).fxLive = d.fx;
     });
-    flyTo(s.fly.lat, s.fly.lon, s.fly.size * 1.35, () => app.story === s); // leave real ground visible around the diorama
+    flyTo(s.fly.lat, s.fly.lon, s.fly.size * 1.08, () => app.story === s); // leave real ground visible around the diorama
   } else {
     // a planet-scale story (ozone): stays on the globe, using the recovered animated shell
     queueTravel(() => (app.surface ? _leaveSurface() : null));
@@ -667,6 +679,7 @@ function showStory(metrics) {
     loading: !m, tiles: m?.tiles,
     meta: m ? (m.failed ? 'Live feed unavailable right now.' : `<b>LIVE</b> · ${fmtTime(m.time)} · ${m.source}${m.footnote ? `<br>${m.footnote}` : ''}`) : '',
     text: s.pages.join('\n\n'), pageText: s.pages[app.page], links: s.links,
+    nav: { at: STORIES.indexOf(s) + 1, of: STORIES.length, prev: neighbour(s, -1).title, next: neighbour(s, 1).title },
   };
   hud.renderPanel(app.view); spatial?.markDirty();
 }
@@ -686,7 +699,10 @@ function panelAction(act) {
   if (app.state === 'probe') return closePanel();
   if (app.state !== 'story') return;
   if (act === 'close') closePanel();
+  if (act === 'next' || act === 'prev') openStory(neighbour(app.story, act === 'next' ? 1 : -1).id);
 }
+/** The story before or after this one, going round at the ends. */
+function neighbour(s, step) { return STORIES[(STORIES.indexOf(s) + step + STORIES.length) % STORIES.length]; }
 
 function closePanel(silent) {
   app.metricsToken++;
