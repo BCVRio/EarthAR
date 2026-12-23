@@ -88,7 +88,7 @@ const EARTH_FRAG = /* glsl */ `
     // air seen edge-on: blue in sunlight, warm where the sun is setting, faint on the night side
     float ndv = clamp(dot(vn, vd), 0.0, 1.0);
     float lit = mix(1.0, smoothstep(-0.28, 0.30, sunDot), uSunMix);
-    float dusk = uSunMix * exp(-pow((sunDot - 0.02) / 0.13, 2.0));
+    float off = (sunDot - 0.02) / 0.13; float dusk = uSunMix * exp(-off * off);
     vec3 air = mix(vec3(0.22, 0.58, 1.0), vec3(1.0, 0.52, 0.26), dusk * 0.7);
     col = mix(col, air * (0.10 + 0.95 * lit), pow(1.0 - ndv, 2.6) * (0.25 + 0.55 * lit));
     float edge = smoothstep(0.035, 0.0, uReveal - y01) * step(uReveal, 0.999);
@@ -104,7 +104,7 @@ const ATMO_FRAG = /* glsl */ `
     float h = clamp(c / 0.52, 0.0, 1.0);                       // 0 at the outer edge of the air, 1 at the ground
     float sunDot = dot(normalize(vObjN), uSun);
     float lit = mix(1.0, smoothstep(-0.34, 0.34, sunDot), uSunMix);
-    float dusk = uSunMix * exp(-pow((sunDot + 0.02) / 0.16, 2.0));
+    float off = (sunDot + 0.02) / 0.16; float dusk = uSunMix * exp(-off * off);
     vec3 col = mix(vec3(0.16, 0.46, 1.0), vec3(0.55, 0.84, 1.0), pow(h, 5.0));  // paler and denser towards the ground
     col = mix(col, vec3(1.0, 0.50, 0.24), dusk * pow(h, 2.0) * 0.75);
     float i = (0.62 * pow(h, 2.6) + 0.5 * pow(h, 9.0)) * (0.16 + 0.84 * lit);

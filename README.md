@@ -85,7 +85,8 @@ phone or headset yet — expect a round of on-device tuning.
 
 Low-power glasses such as Snap Specs get a lighter build of the same app
 (`src/profile.js`): no recovered original scene (saves 14 MB and about 280 meshes),
-10k-triangle dioramas (`*-lite.glb`, made with `tools/decimate_glb.py`), 2K base maps,
+10k-triangle dioramas (`*-lite.glb`, made from the full ones with
+`tools/blender/make_lite.py`, which bakes the colours onto a fresh atlas), 2K base maps,
 1x rendering without antialiasing, a reduced XR framebuffer with foveation, and smaller
 NASA requests. It switches on automatically for devices that identify as Spectacles or
 report very little memory; force it with `?lite=1` (remembered on that device) and
@@ -183,6 +184,7 @@ Blender runs as a Python module, so no installation or window is needed (`pip in
 - `python tools/blender/rig_actors.py` takes the static animals in `tools/blender/source/`, gives
   each a skeleton, skin weights and looping clips (`flap` and `glide` for birds, `swim`, `run`,
   and `float` and `crack` for the otter) and writes them to `public/assets/actors/`.
+- `python tools/blender/make_lite.py` rebuilds the Lite dioramas from the full ones (`pip install fast-simplification` too).
 - `python tools/blender/make_props.py` models the acacia, willow, mangrove, wind turbine,
   butterfly and songbird from scratch. They are vertex-coloured and 9 to 54 KB each.
 
@@ -291,6 +293,7 @@ Where there is no touch screen (Quest, Specs) the app shows its own menu panel b
 - **Animation.** Animals have real skeletons and clips made in Blender; `pose()` in `src/scene/fx.js` plays them by clip time, so flapping, gliding and swimming follow the path they are on. Scripted moments (trees falling in the jungle, whales surfacing, a satellite pass revealing a methane plume) run on each story's loop clock.
 - **Sounds.** Every story has an ambience loop in `public/assets/audio/fx/<id>.mp3`, and some moments trigger a one-shot through `fxEvents.play` (chainsaw, tree fall, thunder, calving, howl, whale blow, otter cracking a shell).
 - **Stories added later:** `mangroves` (Sundarbans), `whales` (Grytviken, South Georgia), `kelp` (Monterey Bay) and `methane` (Permian Basin). Positions of the effects on these four dioramas are the constants `MANGROVE`, `WHALES`, `KELP` and `METHANE` in `src/scene/fx.js`.
+- **Standing on the ground, floating on the water.** In `src/scene/fx.js`, `groundAt(x, z)` gives the height of the model's surface and `pathHeights` follows it along a route, so trees, wolves and trucks stand on it. `actor(name, size, fallback, FEET)` puts an animal's feet or a truck's wheels at its origin; `TRAWLER_WATERLINE` does the same for the boat's painted waterline. Water levels are named constants (`FISH`, `REEF`, `RESERVOIR`). A coastal story's `fly` position and `turn` in `src/content/stories.js` are chosen so that its sea lies over the sea on the satellite map.
 - **Planets.** Venus, Mars, Jupiter, Saturn and Neptune use NASA maps in `public/assets/planets/`; the rest are drawn in code.
 
 ## How accurate the satellites are

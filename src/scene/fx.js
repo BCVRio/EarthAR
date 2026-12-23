@@ -106,12 +106,25 @@ const W_FRAG = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 /** A rippling sheet of water whose height the story's timeline can drive (unit radius). */
-function water(color, opacity = 0.78) {
-  const m = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+function water(color, opacity = 0.78, shore = null, size = 1) {
+  const shape = shore ? new THREE.ShapeGeometry(new THREE.Shape(shore.map(([x, z]) => new THREE.Vector2(x / size, -z / size)))) : new THREE.CircleGeometry(1, 48);
+  const m = new THREE.Mesh(shape.rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uOpacity: { value: opacity }, uColor: { value: new THREE.Color(color) } },
     vertexShader: W_VERT, fragmentShader: W_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
   }));
   m.userData.isWater = true;
+  return m;
+}
+/** The sides of a clear body of water, deepest in colour at the bottom; pair it with `water` for the surface. */
+function waterBody(color, radius, depth) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, depth, 64, 1, true).translate(0, depth / 2, 0), new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying float vH; varying vec3 vN, vV; void main() { vH = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }',
+    fragmentShader: `uniform vec3 uColor; varying float vH; varying vec3 vN, vV;
+      void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(uColor, mix(0.2, 0.08, vH) + 0.22 * rim * rim);
+        #include <colorspace_fragment>
+      }`,
+  }));
   return m;
 }
 /** A young tree that can be grown by scaling it up from the ground. `kind`: 'acacia', 'willow' or 'mangrove'. */
@@ -179,7 +192,7 @@ function loadActor(name) {
       const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
       const k = 1 / Math.max(size.x, size.y, size.z);
       m.scale.setScalar(k); m.position.set(-c.x * k, -c.y * k, -c.z * k);
-      const g = new THREE.Group(); g.add(m); g.userData.clips = gltf.animations; return g;
+      const g = new THREE.Group(); g.add(m); g.userData.clips = gltf.animations; g.userData.height = size.y * k; return g;
     }).catch((e) => { console.warn('actor failed to load', name, e); return null; }));
   }
   return actorCache.get(name);
@@ -192,14 +205,14 @@ const sound = (name, volume = 0.6) => fxEvents.play?.(name, volume);
  * A group that fills itself with a copy of the actor once loaded; `fallback` shows until then (and stays, in lite).
  * Rigged animals get their clips ready to play; the caller drives them each frame with pose().
  */
-function actor(name, size, fallback) {
-  const g = new THREE.Group();
+function actor(name, size, fallback, pivot = 0.5) {
+  const g = new THREE.Group(); g.name = name;
   if (fallback) { g.add(fallback); g.userData.stand = fallback; }
   if (!PROFILE.lite) {
     loadActor(name).then((src) => {
       if (!src) return;
       const clips = src.userData.clips ?? []; const c = clips.length ? cloneRigged(src) : src.clone(true);
-      c.scale.multiplyScalar(size);
+      c.scale.multiplyScalar(size); c.position.y += (0.5 - pivot) * src.userData.height * size;
       if (clips.length) {
         c.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; }); // three measures a skinned mesh once, before it is in place, and would then hide it
         const mixer = new THREE.AnimationMixer(c);
@@ -255,10 +268,44 @@ function hookMaterials(model, { sway = 0, bleach = false }) {
 }
 
 // Where things are on the four newest dioramas (x, z across the disc; y up), read off the models.
-const MANGROVE = { low: 0.03, high: 0.052, ground: 0.045, surge: [0.12, 0.055, 0.15], flat: [-0.02, 0.33] };
+const MANGROVE = { low: 0.03, high: 0.052, surge: [0.12, 0.055, 0.15], flat: [-0.02, 0.33] };
 const WHALES = { sea: 0.02, chimney: [-0.07, 0.12, 0.06], spots: [[-0.1, 0.36, 0.13, 0.3], [0.1, 0.35, 0.11, 0.48], [0.0, 0.4, 0.14, 0.66]] };
+const FISH = { sea: 0.055, depth: 0.028 }; // the shoal swims between the map and the surface
+// the lake behind the dam: its front edge follows the crest of the wall, the rest runs into the canyon sides (x, z from its own centre)
+const RESERVOIR = {
+  x: 0.03, z: -0.18, scale: 0.4, low: 0.337, full: 0.357,
+  shore: [[-0.17, 0.19], [-0.14, 0.17], [-0.09, 0.145], [0, 0.128], [0.07, 0.14], [0.17, 0.18], [0.21, 0.21], [0.29, 0.08], [0.27, -0.07], [0.12, -0.16], [-0.13, -0.12], [-0.23, -0.02], [-0.25, 0.1]],
+};
+const REEF = { sea: 0.8, radius: 0.74 };
 const KELP = { sea: 0.3, otters: [[-0.15, 0.2], [0.2, 0.28]] };
 const METHANE = { leak: [0.25, 0.06, 0.14], flare: [0.31, 0.11, 0.15], road: [[-0.15, 0.42], [-0.08, 0.2], [0.13, 0.2]] };
+
+const FEET = 0; // pivots for actor(): standing on its feet or wheels,
+const TRAWLER_WATERLINE = 0.125; // or floating, with this much of its height under water (where the red paint meets the blue)
+
+/**
+ * Height of the diorama's ground at a point, for standing things on it. Looks under trees and roofs
+ * (the lowest surface that faces up), and never below the map, which is at 0.
+ */
+function groundFinder(holder, model) {
+  const ray = new THREE.Raycaster(); const n = new THREE.Vector3();
+  return (x, z) => {
+    holder.updateWorldMatrix(true, true);
+    ray.ray.origin.set(x, 3, z).applyMatrix4(holder.matrixWorld);
+    ray.ray.direction.set(0, -1, 0).transformDirection(holder.matrixWorld);
+    let y = 0;
+    for (const hit of ray.intersectObject(model, true)) {
+      if (n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).dot(ray.ray.direction) < -0.3) y = holder.worldToLocal(hit.point).y;
+    }
+    return Math.max(0, y);
+  };
+}
+/** Ground heights along a path, looked up once: `at(k)` for k from 0 to 1, smoothed so nothing jolts over a stone. */
+function pathHeights(groundAt, point, steps = 40) {
+  const h = Array.from({ length: steps + 1 }, (_, i) => groundAt(...point(i / steps)));
+  const soft = h.map((_, i) => Math.max(h[i], ((h[i - 1] ?? h[i]) + h[i] + (h[i + 1] ?? h[i])) / 3));
+  return (k) => { const f = THREE.MathUtils.clamp(k, 0, 1) * steps; const i = Math.min(steps - 1, Math.floor(f)); return soft[i] + (soft[i + 1] - soft[i]) * (f - i); };
+}
 
 /**
  * @param {string} id      story id
@@ -270,15 +317,18 @@ export function attachFx(id, holder, model) {
   const parts = []; const birds = []; const swimmers = []; const spinners = []; const tick = []; let time = Math.random() * 10; let shared = null;
   const add = (p) => { holder.add(p); parts.push(p); return p; };
   let motion = () => {};
+  const groundAt = groundFinder(holder, model);
 
   if (id === 'iceberg') {
     add(particles({ count: 220, mode: 0, color: '#ffffff', size: 0.012, speed: 0.11, top: 0.9, area: 1.3, sway: 0.03 }));
     motion = (t) => { model.position.y = model.userData.baseY + Math.sin(t * 0.9) * 0.008; model.rotation.z = Math.sin(t * 0.6) * 0.012; model.rotation.x = Math.cos(t * 0.5) * 0.01; };
   } else if (id === 'coral') {
-    add(particles({ count: 110, mode: 1, color: '#bfefff', size: 0.012, speed: 0.16, top: 1.0, area: 0.8, sway: 0.012, opacity: 0.7, additive: true }));
+    add(particles({ count: 110, mode: 1, color: '#bfefff', size: 0.012, speed: 0.16, top: REEF.sea, area: 0.8, sway: 0.012, opacity: 0.7, additive: true }));
+    // the reef stands on the sea floor: a clear body of water around it, with the surface above the coral and the fish
+    add(waterBody('#2fa6bf', REEF.radius, REEF.sea)); const top = add(water('#59c4d6', 0.16)); top.scale.setScalar(REEF.radius * 1.12); top.position.y = REEF.sea;
     shared = hookMaterials(model, { sway: 0.006, bleach: true });
     ['clownfish', 'bluetang', 'yellowtang', 'clownfish', 'yellowtang', 'bluetang'].forEach((name, i) => {
-      swimmers.push({ m: add(actor(name, 0.085 + (i % 3) * 0.012)), r: 0.36 + (i % 3) * 0.07, h: 0.16 + i * 0.075, w: (i % 2 ? -1 : 1) * (0.42 + i * 0.05), ph: i * 1.7 });
+      swimmers.push({ m: add(actor(name, 0.085 + (i % 3) * 0.012)), r: 0.53 + (i % 3) * 0.05, h: 0.16 + i * 0.075, w: (i % 2 ? -1 : 1) * (0.42 + i * 0.05), ph: i * 1.7 });
     });
     // a slow bleaching wave: colour drains to bone white, holds, then recovers
     motion = (t) => { const c = (t % 24) / 24; shared.uBleach.value = THREE.MathUtils.smoothstep(c, 0.35, 0.6) * (1 - THREE.MathUtils.smoothstep(c, 0.7, 0.92)) * 0.78; };
@@ -288,8 +338,8 @@ export function attachFx(id, holder, model) {
     add(particles({ count: 26, mode: 1, color: '#ff9a3a', size: 0.012, speed: 0.3, top: 0.22, area: 0.12, sway: 0.02, additive: true, origin: [0.22, 0.03, 0.28] }));
     shared = hookMaterials(model, { sway: 0.012 });
     const felled = [[-0.24, 0.0, 0.45], [-0.05, 0.05, -0.15], [0.1, -0.02, 0.2]].map(([x, z, lean], i) => {
-      const root = new THREE.Group(); root.position.set(x, 0.03, z); root.rotation.y = lean; add(root);
-      const stump = actor('stump', 0.07); stump.position.y = 0.02; stump.visible = false; root.add(stump);
+      const root = new THREE.Group(); root.position.set(x, groundAt(x, z) - 0.004, z); root.rotation.y = lean; add(root);
+      const stump = actor('stump', 0.07, null, FEET); stump.visible = false; root.add(stump);
       const hinge = new THREE.Group(); root.add(hinge);
       const tree = actor('tree', 0.36 + i * 0.03); tree.position.y = (0.36 + i * 0.03) * 0.5; hinge.add(tree);
       return { root, hinge, stump, at: 0.1 + i * 0.25, down: false };
@@ -309,7 +359,7 @@ export function attachFx(id, holder, model) {
         const gone = reset ? 0 : ramp(k, 3.5, 5); // hauled away
         f.hinge.scale.setScalar(Math.max(0.0001, (1 - gone) * (reset ? ramp(c, 0.94, 1) : 1)));
         f.stump.visible = fall >= 1 && !reset;
-        if (k > 0.85 && k < 2.2) { dust = Math.max(dust, 1 - Math.abs(k - 1.3) / 0.9); puff.material.uniforms.uOrigin.value.set(f.root.position.x + Math.sin(f.root.rotation.y) * 0.25, 0.03, f.root.position.z + Math.cos(f.root.rotation.y) * 0.25); }
+        if (k > 0.85 && k < 2.2) { dust = Math.max(dust, 1 - Math.abs(k - 1.3) / 0.9); puff.material.uniforms.uOrigin.value.set(f.root.position.x + Math.sin(f.root.rotation.y) * 0.25, f.root.position.y, f.root.position.z + Math.cos(f.root.rotation.y) * 0.25); }
       }
       puff.material.uniforms.uOpacity.value = 0.5 * dust;
       for (const b of birds) { b.hurry = 1 + scare * 1.4; b.lift = scare * 0.12; }
@@ -331,14 +381,13 @@ export function attachFx(id, holder, model) {
   } else if (id === 'sealevel') {
     add(particles({ count: 70, mode: 2, color: '#ffffff', size: 0.012, speed: 0.05, top: 0.015, area: 1.5, sway: 0.004, opacity: 0.75 })); // foam on the swell
     for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.13, bird('#f4f4f0', 0.06))), r: 0.42 + i * 0.1, h: 0.6 + i * 0.08, w: 0.5 - i * 0.1, ph: i * 2.4 });
-    motion = (t) => { model.position.y = model.userData.baseY + Math.sin(t * 0.8) * 0.004; };
   } else if (id === 'air') {
     // three chimney stacks at the back of the block, plus pale steam from the cooling tower
     for (const [x, z] of [[-0.14, -0.27], [-0.02, -0.3], [0.1, -0.31]]) add(particles({ count: 70, mode: 1, color: '#6b5a4a', size: 0.07, speed: 0.07, top: 0.9, area: 0.12, sway: 0.04, opacity: 0.45, origin: [x, 0.7, z] }));
     add(particles({ count: 60, mode: 1, color: '#e6e6e6', size: 0.09, speed: 0.05, top: 0.7, area: 0.2, sway: 0.04, opacity: 0.35, origin: [0.33, 0.55, -0.2] }));
     add(particles({ count: 160, mode: 2, color: '#b79c7c', size: 0.03, speed: 0.03, top: 0.5, area: 1.5, sway: 0.02, opacity: 0.22 })); // hanging haze
   } else if (id === 'energy') {
-    for (const [x, z, ph] of [[-0.42, -0.36, 0], [0.4, -0.42, 1.3], [0.05, -0.5, 2.2]]) { const t = add(turbine(0.6)); t.position.set(x, 0, z); t.userData.ph = ph; spinners.push(t); }
+    for (const [x, z, ph] of [[-0.42, -0.36, 0], [0.4, -0.42, 1.3], [0.05, -0.5, 2.2]]) { const t = add(turbine(0.6)); t.position.set(x, groundAt(x, z) - 0.003, z); t.userData.ph = ph; spinners.push(t); }
     add(particles({ count: 40, mode: 1, color: '#fff3b0', size: 0.01, speed: 0.12, top: 0.5, area: 0.8, sway: 0.01, opacity: 0.6, additive: true })); // glints of light
   }
 
@@ -390,21 +439,21 @@ export function attachFx(id, holder, model) {
       model.position.y = model.userData.baseY - 0.012 * thaw; model.rotation.z = 0.02 * thaw;
     });
   } else if (id === 'fish') {
-    const sea = add(water('#1b4a66', 0.38)); sea.scale.setScalar(0.95); sea.position.y = 0.012;
-    const boat = add(actor('trawler', 0.36)); const shoal = [];
-    for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.5 + (i % 4) * 0.05, h: 0.03, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
-    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.2 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
+    const sea = add(water('#1b4a66', 0.38)); sea.scale.setScalar(1.1); sea.position.y = FISH.sea;
+    const boat = add(actor('trawler', 0.36, null, TRAWLER_WATERLINE)); const shoal = [];
+    for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.58 + (i % 4) * 0.06, h: FISH.depth, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
+    for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.29 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
     const wake = add(particles({ count: 60, mode: 3, color: '#ffffff', size: 0.012, speed: 0.6, top: 0.01, area: 0.05, sway: 0.01, opacity: 0.7 }));
     tick.push(() => {
       const c = loop(42); const a = time * 0.32;
-      boat.position.set(Math.cos(a) * 0.66, 0.02 + Math.sin(time * 1.4) * 0.004, Math.sin(a) * 0.66);
-      boat.rotation.set(Math.sin(time * 1.1) * 0.03, -a + Math.PI, Math.sin(time * 0.9) * 0.04);
+      boat.position.set(Math.cos(a) * 0.76, FISH.sea + Math.sin(time * 1.4) * 0.003, Math.sin(a) * 0.76);
+      boat.rotation.set(Math.sin(time * 1.1) * 0.03, Math.PI / 2 - a, Math.sin(time * 0.9) * 0.04);
       wake.material.uniforms.uOrigin.value.copy(boat.position);
       // the shoal thins out, one fish after another, as the trawler keeps circling; a closed season lets it return
       const left = 1 - ramp(c, 0.08, 0.6) + ramp(c, 0.82, 1.0);
       shoal.forEach((f, i) => {
         const fa = time * f.w * 0.5 + f.ph; const alive = ramp(left * shoal.length, i, i + 1);
-        f.m.position.set(Math.cos(fa) * f.r, f.h + Math.sin(fa * 2.0 + i) * 0.01, Math.sin(fa) * f.r);
+        f.m.position.set(Math.cos(fa) * f.r, f.h + Math.sin(fa * 2.0 + i) * 0.006, Math.sin(fa) * f.r);
         f.m.rotation.set(0, -fa, 0); pose(f.m, { swim: [time * 1.5 + i * 0.37, 1] });
         f.m.scale.setScalar(Math.max(0.0001, alive));
       });
@@ -429,14 +478,14 @@ export function attachFx(id, holder, model) {
       if (flash.intensity && time - (flash.userData.at ?? -99) > 9) { flash.userData.at = time; sound('thunder', 0.55); }
     });
   } else if (id === 'rivers') {
-    const lake = add(water('#2f7f9e', 0.86)); lake.scale.setScalar(0.34); lake.position.z = -0.2;
+    const lake = add(water('#2f7f9e', 0.9, RESERVOIR.shore, RESERVOIR.scale)); lake.scale.setScalar(RESERVOIR.scale); lake.position.set(RESERVOIR.x, 0, RESERVOIR.z);
     const flow = add(particles({ count: 90, mode: 2, color: '#e6f6fb', size: 0.012, speed: 0.3, top: 0.02, area: 0.4, sway: 0.006, opacity: 0.8, origin: [0, 0.03, 0.34] }));
     const haze = add(particles({ count: 60, mode: 1, color: '#f1e3c8', size: 0.05, speed: 0.05, top: 0.5, area: 0.9, sway: 0.03, opacity: 0.12 }));
     tick.push(() => {
       const c = loop(40);
       // year after year of drought: the reservoir sinks down its canyon walls, then a wet winter brings some of it back
       const level = 1 - ramp(c, 0.06, 0.6) + ramp(c, 0.84, 1.0);
-      lake.position.y = 0.05 + 0.2 * level;
+      lake.position.y = THREE.MathUtils.lerp(RESERVOIR.low, RESERVOIR.full, level);
       flow.material.uniforms.uOpacity.value = 0.15 + 0.7 * level;
       haze.material.uniforms.uOpacity.value = 0.06 + 0.16 * (1 - level);
     });
@@ -445,19 +494,21 @@ export function attachFx(id, holder, model) {
       add(particles({ count: 46, mode: 0, color: col, size: 0.02, speed: 0.22, top: 0.7, area: 0.34, sway: 0.03, origin: [ox, 0.03, oz] }));
     }
     add(particles({ count: 170, mode: 2, color: '#e3c690', size: 0.014, speed: 0.1, top: 0.3, area: 1.5, sway: 0.02, opacity: 0.5 }));
-    const truck = add(actor('truck', 0.2));
+    const truck = add(actor('truck', 0.2, null, FEET));
+    const road = pathHeights(groundAt, (k) => { const a = -1.2 + k * 1.9; return [Math.cos(a) * 0.6, Math.sin(a) * 0.6]; });
     tick.push(() => {
       // a truck arrives, tips its load and leaves, again and again
       const c = loop(18); const a = -1.2 + ramp(c, 0.0, 0.4) * 1.9 - ramp(c, 0.62, 1.0) * 1.9;
-      truck.position.set(Math.cos(a) * 0.6, 0.012, Math.sin(a) * 0.6);
-      truck.rotation.y = -a + (c > 0.5 ? 0 : Math.PI) + Math.PI / 2;
+      truck.position.set(Math.cos(a) * 0.6, road((a + 1.2) / 1.9), Math.sin(a) * 0.6);
+      truck.rotation.y = Math.PI / 2 - a + (c > 0.5 ? Math.PI : 0); // cab first, both ways
     });
   } else if (id === 'greenwall') {
     const trees = [];
     for (let i = 0; i < 64; i++) {
       const u = i / 64; const row = i % 4; const a = -1.3 + u * 2.6;
       const t = add(sapling('acacia', 0.11 + (i % 5) * 0.012, i * 2.4));
-      t.position.set(Math.sin(a) * (0.36 + row * 0.055), 0.004, -0.1 + Math.cos(a) * (0.3 + row * 0.05) - 0.2);
+      t.position.set(Math.sin(a) * (0.36 + row * 0.055), 0, -0.1 + Math.cos(a) * (0.3 + row * 0.05) - 0.2);
+      t.position.y = groundAt(t.position.x, t.position.z);
       trees.push({ m: t, at: 0.08 + u * 0.5 + row * 0.02 });
     }
     // new grass under the trees: a patchy, soft-edged crescent
@@ -475,7 +526,7 @@ export function attachFx(id, holder, model) {
           #include <colorspace_fragment>
         }`,
     }));
-    green.position.set(0, 0.006, -0.3); add(green);
+    green.position.set(0, 0.012, -0.3); add(green);
     const rain = add(particles({ count: 220, mode: 0, color: '#9ccfee', size: 0.008, speed: 0.9, top: 0.8, area: 1.1, sway: 0.004, opacity: 0 }));
     const dust = add(particles({ count: 150, mode: 2, color: '#e3c690', size: 0.014, speed: 0.12, top: 0.3, area: 1.5, sway: 0.02, opacity: 0.6 }));
     for (let i = 0; i < 4; i++) birds.push({ m: add(bird(i % 2 ? '#2f6fb0' : '#e0b030', 0.035)), r: 0.3 + i * 0.07, h: 0.32 + i * 0.05, w: 0.7 - i * 0.08, ph: i * 1.7, fade: true });
@@ -491,10 +542,11 @@ export function attachFx(id, holder, model) {
     });
   } else if (id === 'wolves') {
     const pack = [];
-    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.16 - i * 0.008)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
+    for (let i = 0; i < 5; i++) pack.push({ m: add(actor('wolf', 0.16 - i * 0.008, null, FEET)), lag: i * 0.22, side: (i % 2 ? 1 : -1) * 0.025 * Math.ceil(i / 2) });
+    for (const w of pack) w.trail = pathHeights(groundAt, (k) => [Math.cos(k * Math.PI * 2) * (0.42 + w.side), Math.sin(k * Math.PI * 2) * (0.3 + w.side)], 60);
     const river = add(particles({ count: 150, mode: 2, color: '#d9f1fa', size: 0.012, speed: 0.2, top: 0.012, area: 0.9, sway: 0.008, opacity: 0.8, origin: [0, 0.02, 0.12] }));
     const willows = [];
-    for (let i = 0; i < 20; i++) { const x = -0.27 + (i / 19) * 0.52; const t = add(sapling('willow', 0.08 + (i % 4) * 0.012, i * 2.4)); t.position.set(x, 0.004, 0.2 + ((i % 3) - 1) * 0.045 + Math.sin(x * 6) * 0.03); willows.push({ m: t, at: 0.22 + (i % 7) * 0.05 }); }
+    for (let i = 0; i < 20; i++) { const x = -0.27 + (i / 19) * 0.52; const t = add(sapling('willow', 0.08 + (i % 4) * 0.012, i * 2.4)); const z = 0.2 + ((i % 3) - 1) * 0.045 + Math.sin(x * 6) * 0.03; t.position.set(x, groundAt(x, z), z); willows.push({ m: t, at: 0.22 + (i % 7) * 0.05 }); }
     for (let i = 0; i < 4; i++) birds.push({ m: add(bird(i % 2 ? '#3a78c0' : '#d98a2a', 0.03)), r: 0.25 + i * 0.07, h: 0.3 + i * 0.05, w: 0.8 - i * 0.1, ph: i * 1.9, fade: true });
     void river;
     tick.push(() => {
@@ -502,7 +554,7 @@ export function attachFx(id, holder, model) {
       // the pack runs the valley; with the elk kept moving, the willows come back along the river, and then the birds
       pack.forEach((w) => {
         const a = time * 0.72 - w.lag; const rx = 0.42 + w.side, rz = 0.3 + w.side;
-        w.m.position.set(Math.cos(a) * rx, 0.034, Math.sin(a) * rz);
+        w.m.position.set(Math.cos(a) * rx, w.trail(THREE.MathUtils.euclideanModulo(a / (Math.PI * 2), 1)), Math.sin(a) * rz);
         w.m.rotation.set(0, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), -0.08); // leaning into the bend
         pose(w.m, { run: [time * 1.45 - w.lag * 2.7, 1] });
       });
@@ -528,7 +580,7 @@ export function attachFx(id, holder, model) {
     const rain = add(particles({ count: 280, mode: 0, color: '#b9d3e6', size: 0.008, speed: 1.2, top: 0.8, area: 0.9, sway: 0.004, opacity: 0 }));
     const surge = add(particles({ count: 170, mode: 2, color: '#eef5f5', size: 0.018, speed: 0.4, top: 0.015, area: 0.5, sway: 0.006, opacity: 0, origin: MANGROVE.surge }));
     const young = [];
-    for (let i = 0; i < 18; i++) { const s = add(sapling('mangrove', 0.034 + (i % 3) * 0.007, i * 2.4)); const [x, z] = MANGROVE.flat; s.position.set(x + ((i % 6) - 2.5) * 0.034, MANGROVE.ground, z + (Math.floor(i / 6) - 1) * 0.034); young.push({ m: s, at: 0.66 + (i % 6) * 0.03 + Math.floor(i / 6) * 0.02 }); }
+    for (let i = 0; i < 18; i++) { const s = add(sapling('mangrove', 0.034 + (i % 3) * 0.007, i * 2.4)); const [x, z] = MANGROVE.flat; s.position.set(x + ((i % 6) - 2.5) * 0.034, 0, z + (Math.floor(i / 6) - 1) * 0.034); s.position.y = groundAt(s.position.x, s.position.z); young.push({ m: s, at: 0.66 + (i % 6) * 0.03 + Math.floor(i / 6) * 0.02 }); }
     for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.1, bird('#ffffff', 0.05))), r: 0.3 + i * 0.09, h: 0.32 + i * 0.05, w: 0.45 - i * 0.07, ph: i * 2.2, beat: 2.2, glide: 0.35 });
     tick.push(() => {
       const c = loop(48);
@@ -572,12 +624,12 @@ export function attachFx(id, holder, model) {
     const sea = add(water('#2f8591', 0.2)); sea.scale.set(0.47, 1, 0.24); sea.position.set(0, KELP.sea, 0.24);
     add(particles({ count: 90, mode: 1, color: '#d5f3ff', size: 0.009, speed: 0.12, top: KELP.sea, area: 0.3, sway: 0.01, opacity: 0.6, additive: true, origin: [0, 0, 0.22] }));
     const otters = KELP.otters.map(([x, z], i) => ({ m: add(actor('otter', 0.13 - i * 0.02)), x, z, ph: i * 2.6, last: -99 }));
-    const fish = [0, 1, 2, 3, 4].map((i) => ({ m: add(actor('cod', 0.045 + (i % 3) * 0.008)), h: 0.1 + i * 0.035, w: (i % 2 ? -1 : 1) * (0.3 + i * 0.04), ph: i * 1.7 }));
+    const fish = [0, 1, 2, 3, 4].map((i) => ({ m: add(actor('cod', 0.045 + (i % 3) * 0.008)), h: 0.13 + i * 0.03, w: (i % 2 ? -1 : 1) * (0.3 + i * 0.04), ph: i * 1.7 }));
     for (let i = 0; i < 2; i++) birds.push({ m: add(actor('gull', 0.1, bird('#f4f4f0', 0.05))), r: 0.35 + i * 0.1, h: KELP.sea + 0.3 + i * 0.07, w: 0.5 - i * 0.1, ph: i * 2.4 });
     tick.push(() => {
       // the otters float on their backs at the surface, turning slowly; every so often one cracks a shell on its chest
       // rockfish thread between the stalks, keeping to the water in front of the rocks
-      for (const f of fish) { const a = time * f.w + f.ph; f.m.position.set(Math.cos(a) * 0.36, f.h + Math.sin(a * 1.3) * 0.02, 0.24 + Math.sin(a) * 0.1); f.m.rotation.set(0, Math.atan2(-Math.sin(a) * 0.36 * Math.sign(f.w), Math.cos(a) * 0.1 * Math.sign(f.w)), 0); pose(f.m, { swim: [time * 1.2 + f.ph, 1] }); }
+      for (const f of fish) { const a = time * f.w + f.ph; f.m.position.set(Math.cos(a) * 0.3, f.h + Math.sin(a * 1.3) * 0.02, 0.28 + Math.sin(a) * 0.07); f.m.rotation.set(0, Math.atan2(-Math.sin(a) * 0.3 * Math.sign(f.w), Math.cos(a) * 0.07 * Math.sign(f.w)), 0); pose(f.m, { swim: [time * 1.2 + f.ph, 1] }); }
       otters.forEach((o, i) => {
         o.m.position.set(o.x + Math.sin(time * 0.21 + o.ph) * 0.05, KELP.sea + 0.004 + Math.sin(time * 1.3 + o.ph) * 0.005, o.z + Math.cos(time * 0.17 + o.ph) * 0.05);
         const since = time - o.last; const crack = ramp(since, 0, 0.25) * (1 - ramp(since, 2.0, 2.4)); // cracking a shell on its chest
@@ -596,7 +648,8 @@ export function attachFx(id, holder, model) {
     const craft = add(actor('sat-eo', 0.16));
     const band = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1.0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     band.position.y = 0.03; add(band);
-    const truck = add(actor('truck', 0.06)); void flame;
+    const truck = add(actor('truck', 0.06, null, FEET)); void flame;
+    const roads = [0, 1].map((leg) => { const [ax, az] = METHANE.road[leg]; const [bx, bz] = METHANE.road[leg + 1]; return pathHeights(groundAt, (k) => [ax + (bx - ax) * k, az + (bz - az) * k], 24); });
     tick.push(() => {
       const c = loop(46);
       // nothing to see at first; a satellite passes over and its sweep shows the plume; a crew drives in and seals it; the next pass finds clean air
@@ -608,8 +661,9 @@ export function attachFx(id, holder, model) {
       outer.material.uniforms.uOpacity.value = 0.5 * seen; inner.material.uniforms.uOpacity.value = 0.5 * seen;
       const drive = ramp(c, 0.36, 0.52) * (1 - ramp(c, 0.9, 0.99));
       const leg = Math.min(1.999, drive * 2) | 0; const [ax, az] = METHANE.road[leg]; const [bx, bz] = METHANE.road[leg + 1]; const f = Math.min(1, drive * 2 - leg);
-      truck.position.set(ax + (bx - ax) * f, 0.034, az + (bz - az) * f);
-      truck.rotation.y = Math.atan2(bx - ax, bz - az); truck.visible = drive > 0.01;
+      truck.position.set(ax + (bx - ax) * f, roads[leg](f), az + (bz - az) * f);
+      truck.rotation.y = Math.atan2(bz - az, ax - bx) + (c > 0.8 ? Math.PI : 0); // cab first, out and home again
+       truck.visible = drive > 0.01;
     });
   }
 

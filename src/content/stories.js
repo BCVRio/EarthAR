@@ -120,7 +120,7 @@ export const STORIES = [
     geo: { lat: 32.0, lon: -142.0, place: 'North Pacific Gyre' },
     upgrade: { url: 'assets/dioramas/trash.glb', lite: 'assets/dioramas/trash-lite.glb', sink: 0.05 },
     // where tapping the story flies you to, and how wide (metres) the diorama stands there
-    fly: { lat: 18.971, lon: -155.59872, size: 200, place: 'Kamilo Beach, Hawaiʻi' },
+    fly: { lat: 18.971, lon: -155.5968, size: 200, place: 'Kamilo Beach, Hawaiʻi' },
     layer: 'sst',
     pages: [
       'A monument to the global scourge of plastic pollution, the Great Pacific Garbage Patch is an enormous mass of floating trash located between California and Hawaii. Consisting of more than 88,000 tons of discarded fishing nets, plastic bottles and other non-biodegradable items, the patch formed thanks to a current called the North Pacific Subtropical Gyre, which funnels discarded waste into the ever-growing pile. While larger plastic items can trap and suffocate marine wildlife, the majority of the patch is made of microplastics which can enter animals’ blood or respiratory passages.',
@@ -157,7 +157,7 @@ export const STORIES = [
     geo: { lat: 4.175, lon: 73.509, place: 'Malé, Maldives' },
     layer: 'sst',
     upgrade: { url: 'assets/dioramas/sealevel.glb', lite: 'assets/dioramas/sealevel-lite.glb', sink: 0 },
-    fly: { lat: 4.17438, lon: 73.51826, size: 260, turn: 90, place: 'Malé, Maldives' },
+    fly: { lat: 4.17438, lon: 73.5206, size: 260, turn: 90, place: 'Malé, Maldives' },
     pages: [
       'The oceans are rising. Since 1880, the global average sea level has climbed by more than 20 centimeters, and it is now rising faster than at any time in thousands of years.\n\nFew places feel this more than the Maldives, a nation of low coral islands in the Indian Ocean. Most of its land lies less than one meter above the sea, and its capital, Malé, is one of the most densely populated islands on Earth.',
       'Two things are lifting the sea. As the ocean warms, the water itself expands. And as glaciers and ice sheets melt, they add new water to it.\n\nHundreds of millions of people live on low-lying coasts that will be affected. Sea walls, restored mangroves and raised land can buy time, but how high the water finally rises depends on how quickly the world cuts its emissions.',
@@ -369,7 +369,7 @@ export const STORIES = [
     vo: ['vo/whales-1.mp3', 'vo/whales-2.mp3'],
     geo: { lat: -54.2815, lon: -36.5055, place: 'Grytviken, South Georgia' },
     upgrade: { url: 'assets/dioramas/whales.glb', lite: 'assets/dioramas/whales-lite.glb', sink: 0.02 },
-    fly: { lat: -54.2815, lon: -36.5055, size: 900, place: 'Grytviken, South Georgia' },
+    fly: { lat: -54.2815, lon: -36.5055, size: 900, turn: 90, place: 'Grytviken, South Georgia' },
     pages: [
       'In 1904, the first whaling station in the Antarctic opened at Grytviken, on the island of South Georgia. Over the next sixty years, more than one hundred and seventy thousand whales were killed and processed on the island, until these waters were almost empty.\n\nSouth Georgia’s last stations closed in the 1960s, and in 1986 an international pause on commercial whaling took effect. Then, slowly, the giants began to return.',
       'Humpback whales that feed here had fallen to a few hundred animals. Scientists now estimate around twenty-five thousand, close to their numbers before whaling. Blue whales, almost never seen here for decades, were sighted dozens of times during a single survey in 2020.\n\nNot every whale has recovered. Antarctic blue whales remain a tiny fraction of their former numbers, and ship collisions, fishing gear and warming seas that are shifting the krill they eat still put whales at risk. But South Georgia shows that when we stop the harm, the ocean can begin to heal.',
@@ -382,9 +382,9 @@ export const STORIES = [
     color: '#d2a63c',
     clips: {}, sfx: { loop: 'fx/kelp.mp3' },
     vo: ['vo/kelp-1.mp3', 'vo/kelp-2.mp3'],
-    geo: { lat: 36.6268, lon: -121.9158, place: 'Lovers Point, Pacific Grove' },
+    geo: { lat: 36.9510, lon: -122.0262, place: 'Lighthouse Point, Santa Cruz' },
     upgrade: { url: 'assets/dioramas/kelp.glb', lite: 'assets/dioramas/kelp-lite.glb', sink: 0.02 },
-    fly: { lat: 36.6268, lon: -121.9158, size: 700, place: 'Lovers Point, Pacific Grove' },
+    fly: { lat: 36.9510, lon: -122.0262, size: 700, place: 'Lighthouse Point, Santa Cruz' },
     pages: [
       'Just off the rocky shore of Monterey Bay grows a forest under the sea. Giant kelp rises from the seabed to the surface, and can grow as much as two feet, or sixty centimetres, in a single day. Fish, crabs, seals and many other animals shelter among its fronds.\n\nSea otters live here too. In the seventeen and eighteen hundreds they were hunted for their thick fur until almost none were left. In California, only a few dozen survived, hidden along the wild coast of Big Sur, just south of here.',
       'Otters eat sea urchins, spiny grazers that can chew a kelp forest down to bare rock. Protected by law, California’s otters have slowly grown to around three thousand.\n\nAfter 2013, disease killed most sunflower sea stars, another urchin hunter, and a marine heatwave followed. In northern California, where no otters live, most of the kelp vanished. Around Monterey, urchins stripped some reefs bare too, but patches of forest held on where otters fed. It shows how closely living things are tied together. Lose one animal, and a whole forest can change.',

@@ -61,11 +61,17 @@ const bottomSheet = () => innerWidth < 900 && !(innerWidth >= 640 && innerHeight
 
 function setState(s) {
   app.state = s; hud.setState(s); spatial?.setState(s);
+  framePicture();
+}
+/** Keep the picture clear of the panel, which sits below it or beside it depending on the shape of the screen. */
+function framePicture() {
+  const s = app.state;
   // text down one side of a wide screen: move the picture into the space beside it
   const beside = Math.min(420, innerWidth * 0.44) / innerWidth / 2;
   stage.shiftView = bottomSheet() ? 0 : s === 'intro' ? 0.18 : s === 'story' && !hud.minimised ? -beside : 0;
   stage.liftView = (s === 'story' || s === 'probe') && bottomSheet() && !hud.minimised;
 }
+addEventListener('resize', framePicture);
 const fmtTime = (t) => (t ? `${String(t).replace('T', ' ').slice(0, 16)} UTC` : 'just now');
 
 // ------------------------------------------------------------------ boot
