@@ -70,11 +70,24 @@
       </div>
     </div>
 
-    <nav id="dock">
-      <div class="row" id="overlay-row" aria-label="Overlays"><button id="btn-sats" class="chip toggle" aria-pressed="true" hidden><span class="dot"></span>Live satellites <small></small></button><button id="btn-starlink" class="chip toggle" aria-pressed="false"><span class="dot"></span>Starlink <small></small></button><button id="btn-planets" class="chip toggle" aria-pressed="true"><span class="dot"></span>Planets</button></div>
-      <div class="row" id="layer-row" role="tablist" aria-label="Data layer"></div>
-      <div id="legend"></div>
-      <div class="row" id="story-row" aria-label="Stories"></div>
+    <nav id="dock" data-tab="stories">
+      <div id="tabs" role="tablist" aria-label="Explore">
+        <button id="tab-stories" role="tab" data-tab="stories" aria-controls="pane-stories" aria-selected="true">Stories</button>
+        <button id="tab-data" role="tab" data-tab="data" aria-controls="pane-data" aria-selected="false">Live data</button>
+        <button id="tab-space" role="tab" data-tab="space" aria-controls="pane-space" aria-selected="false">Space</button>
+      </div>
+      <div class="pane" id="pane-stories" role="tabpanel" aria-labelledby="tab-stories">
+        <button class="icon nudge" data-nudge="-1" aria-label="Earlier stories"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="row" id="story-row"></div>
+        <button class="icon nudge" data-nudge="1" aria-label="More stories"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="pane" id="pane-data" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <div id="legend"></div>
+        <div class="row" id="layer-row" role="group" aria-label="Data layer"></div>
+      </div>
+      <div class="pane" id="pane-space" role="tabpanel" aria-labelledby="tab-space" hidden>
+        <div class="row" id="overlay-row"><button id="btn-sats" class="chip toggle" aria-pressed="true" hidden><span class="dot"></span>Live satellites <small></small></button><button id="btn-starlink" class="chip toggle" aria-pressed="false"><span class="dot"></span>Starlink <small></small></button><button id="btn-planets" class="chip toggle" aria-pressed="true"><span class="dot"></span>Planets</button></div>
+      </div>
     </nav>
 
     <aside id="panel" aria-live="polite"></aside>

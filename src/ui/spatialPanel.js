@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { STORIES } from '../content/stories.js';
 import { LAYERS } from '../data/layers.js';
+import { storyThumb } from './hud.js';
 
 const W = 1280, H = 960, PAD = 44;
 const TABS = [['stories', 'Stories'], ['data', 'Live data'], ['globe', 'Globe']];
@@ -34,7 +35,13 @@ export class SpatialPanel {
     this.buttons = []; this.state = 'boot'; this.enabled = false; this.dirty = true; this.placed = false;
     this.tab = 'stories'; this.hover = -1;
   }
-  setEnabled(on) { this.enabled = on; this.mesh.visible = on; if (!on) this.side.visible = false; this.dirty = true; if (!on) for (const c of this.cursors) c.visible = false; }
+  /** The story pictures, fetched only once this panel is really in use. */
+  _loadThumbs() {
+    this.thumbs = new Map(STORIES.map((s) => {
+      const img = new Image(); img.onload = () => { this.dirty = true; }; img.src = storyThumb(s.id); return [s.id, img];
+    }));
+  }
+  setEnabled(on) { if (on && !this.thumbs) this._loadThumbs(); this.enabled = on; this.mesh.visible = on; if (!on) this.side.visible = false; this.dirty = true; if (!on) for (const c of this.cursors) c.visible = false; }
   setState(s) { this.state = s; this.dirty = true; }
   markDirty() { this.dirty = true; }
 
@@ -141,14 +148,20 @@ export class SpatialPanel {
   }
 
   // ------------------------------------------------------------ drawing
-  /** opts: on (filled), color, dot (colour chip + left-aligned label), small */
-  btn(x, y, w, h, label, fn, { on = false, color = '#59e6ff', dot = null, small = false, sfx = 'tap' } = {}) {
+  /** opts: on (filled), color, dot (colour chip + left-aligned label), img (picture on the left, in front of the label), small */
+  btn(x, y, w, h, label, fn, { on = false, color = '#59e6ff', dot = null, img = null, small = false, sfx = 'tap' } = {}) {
     const g = this.g; const hot = this.buttons.length === this.hover;
     g.beginPath(); g.roundRect(x, y, w, h, 16);
     g.fillStyle = on ? color : hot ? 'rgba(40,96,124,0.95)' : 'rgba(14,38,54,0.92)'; g.fill();
     g.strokeStyle = on ? color : hot ? '#9ff0ff' : 'rgba(120,220,255,0.38)'; g.lineWidth = hot ? 4 : 2; g.stroke();
     g.fillStyle = on ? '#021018' : '#e9f8ff'; g.font = `600 ${small ? 24 : 28}px ${DISPLAY}`; g.textBaseline = 'middle';
-    if (dot) {
+    if (img?.naturalWidth) {
+      const iw = h * 1.18, crop = img.naturalHeight * 1.18; // a near-square cut from the middle of the picture
+      g.save(); g.beginPath(); g.roundRect(x + 3, y + 3, iw - 3, h - 6, [13, 0, 0, 13]); g.clip();
+      g.drawImage(img, (img.naturalWidth - crop) / 2, 0, crop, img.naturalHeight, x, y, iw, h); g.restore();
+      g.fillStyle = dot; g.fillRect(x + iw, y + 3, 4, h - 6);
+      g.fillStyle = on ? '#021018' : '#e9f8ff'; g.textAlign = 'left'; g.fillText(label.toUpperCase(), x + iw + 16, y + h / 2 + 1, w - iw - 28);
+    } else if (dot) {
       g.fillStyle = dot; g.beginPath(); g.roundRect(x + 16, y + h / 2 - 16, 10, 32, 5); g.fill();
       g.fillStyle = on ? '#021018' : '#e9f8ff'; g.textAlign = 'left'; g.fillText(label.toUpperCase(), x + 42, y + h / 2 + 1, w - 56);
     } else { g.textAlign = 'center'; g.fillText(label.toUpperCase(), x + w / 2, y + h / 2 + 1, w - 24); }
@@ -201,7 +214,7 @@ export class SpatialPanel {
       TABS.forEach(([id, name], i) => this.btn(PAD + i * (tw + 14), 156, tw, 72, name, () => { this.tab = id; }, { on: this.tab === id, small: true, sfx: 'tab' }));
       const top = 262;
       if (this.tab === 'stories') {
-        this.grid(STORIES, 4, top, 92, 12, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, small: true, sfx: null }));
+        this.grid(STORIES, 4, top, 92, 12, (s, x, y, w, h) => this.btn(x, y, w, h, s.short, () => this.a.story(s.id), { dot: s.color, img: this.thumbs?.get(s.id), small: true, sfx: null }));
       } else if (this.tab === 'data') {
         const end = this.grid(LAYERS, 3, top, 100, 14, (l, x, y, w, h) => this.btn(x, y, w, h, l.name, () => this.a.layer(l.id), { on: app?.layer === l.id, small: true, sfx: 'tab' }));
         const sw = (W - PAD * 2 - 2 * 14) / 3;
@@ -236,8 +249,12 @@ export class SpatialPanel {
       const text = v.pageText ?? v.text;
       if (text) { g.fillStyle = '#d6ebf3'; g.font = '28px system-ui'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; this.wrap(text, PAD, y, W - PAD * 2, 39, 12); }
       const by = H - 132;
-      this.btn(PAD, by, 200, 88, 'Zoom −', () => this.a.zoom(-1), { small: true });
-      this.btn(PAD + 214, by, 200, 88, 'Zoom +', () => this.a.zoom(1), { small: true });
+      this.btn(PAD, by, 170, 88, 'Zoom −', () => this.a.zoom(-1), { small: true });
+      this.btn(PAD + 184, by, 170, 88, 'Zoom +', () => this.a.zoom(1), { small: true });
+      if (v.nav) {
+        this.btn(PAD + 392, by, 200, 88, '‹ Previous', () => this.a.panel('prev'), { small: true, sfx: null });
+        this.btn(PAD + 606, by, 200, 88, 'Next ›', () => this.a.panel('next'), { small: true, sfx: null });
+      }
       this.btn(W - PAD - 300, by, 300, 88, 'Back to globe', () => this.a.panel('close'), { on: true, small: true });
     }
     this.tex.needsUpdate = true;
