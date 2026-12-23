@@ -281,7 +281,7 @@ const KELP = { sea: 0.3, otters: [[-0.15, 0.2], [0.2, 0.28]] };
 const METHANE = { leak: [0.25, 0.06, 0.14], flare: [0.31, 0.11, 0.15], road: [[-0.15, 0.42], [-0.08, 0.2], [0.13, 0.2]] };
 
 const FEET = 0; // pivots for actor(): standing on its feet or wheels,
-const TRAWLER_WATERLINE = 0.125; // or floating, with this much of its height under water (where the red paint meets the blue)
+const TRAWLER_WATERLINE = 0.14; // or floating, with this much of its height under water (where the red paint meets the blue)
 
 /**
  * Height of the diorama's ground at a point, for standing things on it. Looks under trees and roofs
@@ -439,7 +439,7 @@ export function attachFx(id, holder, model) {
       model.position.y = model.userData.baseY - 0.012 * thaw; model.rotation.z = 0.02 * thaw;
     });
   } else if (id === 'fish') {
-    const sea = add(water('#1b4a66', 0.38)); sea.scale.setScalar(1.1); sea.position.y = FISH.sea;
+    const sea = add(water('#2a5f80', 0.64)); sea.scale.setScalar(1.1); sea.position.y = FISH.sea;
     const boat = add(actor('trawler', 0.36, null, TRAWLER_WATERLINE)); const shoal = [];
     for (let i = 0; i < 14; i++) shoal.push({ m: add(actor('cod', 0.06 + (i % 3) * 0.01)), r: 0.58 + (i % 4) * 0.06, h: FISH.depth, w: 0.5 + (i % 5) * 0.06, ph: i * 0.45 });
     for (let i = 0; i < 3; i++) birds.push({ m: add(actor('gull', 0.11, bird('#f4f4f0', 0.05))), r: 0.1 + i * 0.03, h: 0.29 + i * 0.04, w: 1.4 - i * 0.2, ph: i * 2.1, around: boat });
